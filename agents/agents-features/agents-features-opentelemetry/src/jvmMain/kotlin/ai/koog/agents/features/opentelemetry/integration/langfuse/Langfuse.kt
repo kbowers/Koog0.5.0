@@ -1,4 +1,4 @@
-package ai.koog.agents.features.opentelemetry.integrations
+package ai.koog.agents.features.opentelemetry.integration.langfuse
 
 import ai.koog.agents.features.opentelemetry.feature.OpenTelemetryConfig
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -11,7 +11,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Configure an OpenTelemetry span exporter that sends data to [Langfuse](https://langfuse.com/).
  *
- * @param langfuseUrl the base URL of the Langfuse instance. If not set is retrieved from `LANGFUSE_URL` environment variable. Defaults to [https://cloud.langfuse.com](https://cloud.langfuse.com).
+ * @param langfuseUrl the base URL of the Langfuse instance. If not set is retrieved from `LANGFUSE_HOST` environment variable. Defaults to [https://cloud.langfuse.com](https://cloud.langfuse.com).
  * @param langfusePublicKey if not set is retrieved from `LANGFUSE_PUBLIC_KEY` environment variable.
  * @param langfuseSecretKey if not set is retrieved from `LANGFUSE_SECRET_KEY` environment variable.
  * @param timeout OpenTelemetry SpanExporter timeout. See [io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporterBuilder.setTimeout].
@@ -26,7 +26,7 @@ public fun OpenTelemetryConfig.addLangfuseExporter(
     langfuseSecretKey: String? = null,
     timeout: Duration = 10.seconds,
 ) {
-    val url = langfuseUrl ?: System.getenv()["LANGFUSE_URL"] ?: "https://cloud.langfuse.com"
+    val url = langfuseUrl ?: System.getenv()["LANGFUSE_HOST"] ?: "https://cloud.langfuse.com"
 
     logger.debug { "Configured endpoint for Langfuse telemetry: $url" }
 
@@ -45,6 +45,8 @@ public fun OpenTelemetryConfig.addLangfuseExporter(
             .addHeader("Authorization", "Basic $auth")
             .build()
     )
+
+    addSpanAdapter(LangfuseSpanAdapter)
 }
 
 private val logger = KotlinLogging.logger {}
