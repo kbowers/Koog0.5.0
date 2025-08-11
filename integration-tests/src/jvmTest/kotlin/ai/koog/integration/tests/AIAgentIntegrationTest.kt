@@ -22,6 +22,8 @@ import ai.koog.agents.snapshot.feature.Persistency
 import ai.koog.agents.snapshot.feature.withPersistency
 import ai.koog.agents.snapshot.providers.InMemoryPersistencyStorageProvider
 import ai.koog.agents.snapshot.providers.file.JVMFilePersistencyStorageProvider
+import ai.koog.agents.testing.tools.AIAgentContextMockBuilder
+import ai.koog.agents.testing.tools.DummyAIAgentContext
 import ai.koog.integration.tests.utils.Models
 import ai.koog.integration.tests.utils.RetryUtils.withRetry
 import ai.koog.integration.tests.utils.TestUtils.CalculatorTool
@@ -631,7 +633,7 @@ class AIAgentIntegrationTest {
     @ParameterizedTest
     @MethodSource("openAIModels", "anthropicModels", "googleModels")
     fun integration_AgentCreateAndRestoreTest(model: LLModel) = runTest(timeout = 120.seconds) {
-        val checkpointStorageProvider = InMemoryPersistencyStorageProvider("integration_AgentCreateAndRestoreTest")
+        val checkpointStorageProvider = InMemoryPersistencyStorageProvider()
         val sayHello = "Hello World!"
         val hello = "Hello"
         val savedMessage = "Saved the state – the agent is ready to work!"
@@ -687,7 +689,8 @@ class AIAgentIntegrationTest {
 
         agent.run("Start the test")
 
-        val checkpoints = checkpointStorageProvider.getCheckpoints()
+        val testContext = DummyAIAgentContext(AIAgentContextMockBuilder(), agent.id)
+        val checkpoints = checkpointStorageProvider.getCheckpoints(testContext)
         assertTrue(checkpoints.isNotEmpty(), "No checkpoints were created")
         assertEquals(save, checkpoints.first().nodeId, "Checkpoint has incorrect node ID")
 
@@ -719,7 +722,7 @@ class AIAgentIntegrationTest {
     @ParameterizedTest
     @MethodSource("openAIModels", "anthropicModels", "googleModels")
     fun integration_AgentCheckpointRollbackTest(model: LLModel) = runTest(timeout = 120.seconds) {
-        val checkpointStorageProvider = InMemoryPersistencyStorageProvider("integration_AgentCheckpointRollbackTest")
+        val checkpointStorageProvider = InMemoryPersistencyStorageProvider()
 
         val hello = "Hello"
         val save = "Save"
@@ -835,7 +838,7 @@ class AIAgentIntegrationTest {
     @MethodSource("openAIModels", "anthropicModels", "googleModels")
     fun integration_AgentCheckpointContinuousPersistenceTest(model: LLModel) = runTest(timeout = 120.seconds) {
         val checkpointStorageProvider =
-            InMemoryPersistencyStorageProvider("integration_AgentCheckpointContinuousPersistenceTest")
+            InMemoryPersistencyStorageProvider()
 
         val strategyName = "continuous-persistence-strategy"
 
@@ -896,7 +899,8 @@ class AIAgentIntegrationTest {
 
         agent.run(testInput)
 
-        val checkpoints = checkpointStorageProvider.getCheckpoints()
+        val testContext = DummyAIAgentContext(AIAgentContextMockBuilder(), agent.id)
+        val checkpoints = checkpointStorageProvider.getCheckpoints(testContext)
         assertTrue(checkpoints.size >= 3, notEnoughCheckpointsError)
 
         val nodeIds = checkpoints.map { it.nodeId }.toSet()
@@ -927,7 +931,7 @@ class AIAgentIntegrationTest {
         val incorrectNodeIdError = "Checkpoint has incorrect node ID"
 
         val fileStorageProvider =
-            JVMFilePersistencyStorageProvider(tempDir, "integration_AgentCheckpointStorageProvidersTest")
+            JVMFilePersistencyStorageProvider(tempDir)
 
         val simpleStrategy = strategy(strategyName) {
             val nodeHello by node<String, String>(hello) {
@@ -972,7 +976,8 @@ class AIAgentIntegrationTest {
         agent.run(testInput)
 
         // Verify that a checkpoint was created and saved to the file system
-        val checkpoints = fileStorageProvider.getCheckpoints()
+        val testContext = DummyAIAgentContext(AIAgentContextMockBuilder(), agent.id)
+        val checkpoints = fileStorageProvider.getCheckpoints(testContext)
         assertTrue(checkpoints.isNotEmpty(), noCheckpointsError)
         assertEquals(bye, checkpoints.first().nodeId, incorrectNodeIdError)
     }
