@@ -29,7 +29,7 @@ kotlin {
 
         jvmMain {
             dependencies {
-                api(libs.ktor.client.cio)
+                // Redis dependencies moved to agents-features-redis module
             }
         }
 
@@ -38,6 +38,7 @@ kotlin {
                 implementation(kotlin("test-junit5"))
                 implementation(project(":agents:agents-test"))
                 implementation(libs.mockk)
+                implementation(libs.testcontainers)
             }
         }
     }
