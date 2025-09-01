@@ -68,9 +68,49 @@ public abstract class GenericJsonSchemaGenerator : JsonSchemaGenerator() {
         }
     }
 
+    protected fun JsonObjectBuilder.putMax(max: Int, type: String) {
+        when (type) {
+            JsonSchemaConsts.Types.STRING -> put(JsonSchemaConsts.Keys.MAX_LENGTH, max)
+            JsonSchemaConsts.Types.NUMBER -> put(JsonSchemaConsts.Keys.MAX, max)
+            JsonSchemaConsts.Types.INTEGER -> put(JsonSchemaConsts.Keys.MAX, max)
+            JsonSchemaConsts.Types.ARRAY -> put(JsonSchemaConsts.Keys.MAX_ITEMS, max)
+            else -> throw IllegalArgumentException("Unsupported type for max: $type")
+        }
+    }
+    protected fun JsonObjectBuilder.putMin(min: Int, type: String) {
+        when (type) {
+            JsonSchemaConsts.Types.STRING -> put(JsonSchemaConsts.Keys.MIN_LENGTH, min)
+            JsonSchemaConsts.Types.NUMBER -> put(JsonSchemaConsts.Keys.MIN, min)
+            JsonSchemaConsts.Types.INTEGER -> put(JsonSchemaConsts.Keys.MIN, min)
+            JsonSchemaConsts.Types.ARRAY -> put(JsonSchemaConsts.Keys.MIN_ITEMS, min)
+            else -> throw IllegalArgumentException("Unsupported type for min: $type")
+        }
+    }
+
+    private fun minMaxCheck(min: Int?, max: Int?, rejectNegative: Boolean): Error? {
+        if (min != null && min < 0 && rejectNegative)   error("Minimum value ($min) cannot be negative")
+        if (max != null && max < 0 && rejectNegative)   error("Maximum value ($max) cannot be negative")
+        if (min != null && max != null && min > max)    error("Minimum ($min) cannot be greater than maximum ($max)")
+        return null
+    }
+
     override fun processString(context: GenerationContext): JsonObject = buildJsonObject {
         put(JsonSchemaConsts.Keys.TYPE, JsonSchemaConsts.Types.STRING)
         putDescription(context.currentDescription)
+
+        val minLength = context.getTypeMin()
+        val maxLength = context.getTypeMax()
+
+        minMaxCheck(minLength, maxLength, true)
+
+        if (minLength != null) {
+            require(minLength >= 0) { "Minimum length ($minLength) cannot be negative for string type" }
+            putMin(minLength, JsonSchemaConsts.Types.STRING)
+        }
+        if (maxLength != null) {
+            require(maxLength >= 0) { "Maximum length ($maxLength) cannot be negative for string type" }
+            putMax(maxLength, JsonSchemaConsts.Types.STRING)
+        }
     }
 
     override fun processBoolean(context: GenerationContext): JsonObject = buildJsonObject {
@@ -81,11 +121,27 @@ public abstract class GenericJsonSchemaGenerator : JsonSchemaGenerator() {
     override fun processInteger(context: GenerationContext): JsonObject = buildJsonObject {
         put(JsonSchemaConsts.Keys.TYPE, JsonSchemaConsts.Types.INTEGER)
         putDescription(context.currentDescription)
+
+        val minimum = context.getTypeMin()
+        val maximum = context.getTypeMax()
+
+        minMaxCheck(minimum, maximum, false)
+
+        if (minimum != null) putMin(minimum, JsonSchemaConsts.Types.INTEGER)
+        if (maximum != null) putMax(maximum, JsonSchemaConsts.Types.INTEGER)
     }
 
     override fun processNumber(context: GenerationContext): JsonObject = buildJsonObject {
         put(JsonSchemaConsts.Keys.TYPE, JsonSchemaConsts.Types.NUMBER)
         putDescription(context.currentDescription)
+
+        val minimum = context.getTypeMin()
+        val maximum = context.getTypeMax()
+
+        minMaxCheck(minimum, maximum, false)
+
+        if (minimum != null) putMin(minimum, JsonSchemaConsts.Types.NUMBER)
+        if (maximum != null) putMax(maximum, JsonSchemaConsts.Types.NUMBER)
     }
 
     override fun processEnum(context: GenerationContext): JsonObject = buildJsonObject {
@@ -102,6 +158,14 @@ public abstract class GenericJsonSchemaGenerator : JsonSchemaGenerator() {
         val itemDescriptor = context.descriptor.getElementDescriptor(0)
 
         put(JsonSchemaConsts.Keys.TYPE, JsonSchemaConsts.Types.ARRAY)
+
+        val itemMin = context.getTypeMin()
+        val itemMax = context.getTypeMax()
+
+        minMaxCheck(itemMin, itemMax, true)
+
+        if (itemMin != null) putMin(itemMin, JsonSchemaConsts.Types.ARRAY)
+        if (itemMax != null) putMax(itemMax, JsonSchemaConsts.Types.ARRAY)
         put(JsonSchemaConsts.Keys.ITEMS, process(context.copy(descriptor = itemDescriptor, currentDescription = null)))
 
         putDescription(context.currentDescription)
@@ -123,6 +187,43 @@ public abstract class GenericJsonSchemaGenerator : JsonSchemaGenerator() {
         )
 
         putDescription(context.currentDescription)
+    }
+
+    private fun applyConstraints(
+        property: JsonObject,
+        kind: SerialKind,
+        min: Int?,
+        max: Int?
+    ): JsonObject {
+        val result = property.toMutableMap()
+
+        val type = when (kind) {
+            PrimitiveKind.STRING -> JsonSchemaConsts.Types.STRING
+            PrimitiveKind.BYTE, PrimitiveKind.SHORT, PrimitiveKind.INT, PrimitiveKind.LONG -> JsonSchemaConsts.Types.INTEGER
+            PrimitiveKind.FLOAT, PrimitiveKind.DOUBLE -> JsonSchemaConsts.Types.NUMBER
+            StructureKind.LIST -> JsonSchemaConsts.Types.ARRAY
+            else -> return property
+        }
+
+        if (min != null) {
+            val key = when (type) {
+                JsonSchemaConsts.Types.STRING -> JsonSchemaConsts.Keys.MIN_LENGTH
+                JsonSchemaConsts.Types.ARRAY -> JsonSchemaConsts.Keys.MIN_ITEMS
+                else -> JsonSchemaConsts.Keys.MIN
+            }
+            result[key] = JsonPrimitive(min)
+        }
+
+        if (max != null) {
+            val key = when (type) {
+                JsonSchemaConsts.Types.STRING -> JsonSchemaConsts.Keys.MAX_LENGTH
+                JsonSchemaConsts.Types.ARRAY -> JsonSchemaConsts.Keys.MAX_ITEMS
+                else -> JsonSchemaConsts.Keys.MAX
+            }
+            result[key] = JsonPrimitive(max)
+        }
+
+        return JsonObject(result)
     }
 
     override fun processObject(context: GenerationContext): JsonObject {
@@ -150,18 +251,24 @@ public abstract class GenericJsonSchemaGenerator : JsonSchemaGenerator() {
                     val propertyName = context.descriptor.getElementName(i)
                     val propertyDescriptor = context.descriptor.getElementDescriptor(i)
 
-                    put(
-                        propertyName,
-                        process(
-                            context.copy(
-                                descriptor = propertyDescriptor,
-                                currentDefPath = context.currentDefPath + context.descriptor,
-                                // Put description for a property or fallback to the description for a type of the property
-                                currentDescription = context.getElementDescription(i)
-                                    ?: context.copy(descriptor = propertyDescriptor).getTypeDescription()
-                            )
-                        )
+                    val elementMin = context.getElementMin(i)
+                    val elementMax = context.getElementMax(i)
+
+                    val propertyContext = context.copy(
+                        descriptor = propertyDescriptor,
+                        currentDefPath = context.currentDefPath + context.descriptor,
+                        currentDescription = context.getElementDescription(i)
+                            ?: context.copy(descriptor = propertyDescriptor).getTypeDescription()
                     )
+
+                    val processedProperty = if (elementMin != null || elementMax != null) {
+                        val baseProperty = process(propertyContext)
+                        applyConstraints(baseProperty, propertyDescriptor.kind, elementMin, elementMax)
+                    } else {
+                        process(propertyContext)
+                    }
+
+                    put(propertyName, processedProperty)
                 }
             }
 
