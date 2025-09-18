@@ -13,6 +13,7 @@ import kotlin.reflect.KFunction
  * @param args The arguments to be passed to the tool function.
  * @return A `ToolCallReceiver` instance configured with the tool and its arguments.
  */
+@Suppress("UnusedReceiverParameter")
 public fun MockLLMBuilder.mockLLMToolCall(
     tool: KFunction<*>,
     vararg args: Any?,
@@ -28,7 +29,6 @@ public fun MockLLMBuilder.mockLLMToolCall(
         tool = tool.asTool(),
         args = ToolFromCallable.VarArgs(argsMap),
         toolCallId = toolCallId,
-        builder = this
     )
 }
 
@@ -131,7 +131,7 @@ public class MockToolFromCallableReceiver<Result>(
  * @return A MockToolFromCallableReceiver instance configured with the provided tool function and the current MockLLMBuilder.
  */
 public infix fun <Result> MockLLMBuilder.mockTool(tool: KFunction<Result>): MockToolFromCallableReceiver<Result> {
-    return MockToolFromCallableReceiver<Result>(tool, this)
+    return MockToolFromCallableReceiver(tool, this)
 }
 
 /**

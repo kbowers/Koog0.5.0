@@ -8,12 +8,10 @@ import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.streaming.StreamFrame
-import ai.koog.prompt.streaming.toStreamFrame
 import ai.koog.prompt.tokenizer.Tokenizer
 import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
 import kotlinx.datetime.Clock
 
 /**
@@ -61,6 +59,7 @@ internal class MockLLMExecutor(
     private val handleLastAssistantMessage: Boolean,
     private val responseMatcher: ResponseMatcher<List<Message.Response>>,
     private val moderationResponseMatcher: ResponseMatcher<ModerationResult>,
+    private val streamResponseMatcher: ResponseMatcher<Flow<StreamFrame>>,
     private val toolRegistry: ToolRegistry? = null,
     private val logger: KLogger = KotlinLogging.logger(MockLLMExecutor::class.simpleName!!),
     val toolActions: List<ToolCondition<*, *>> = emptyList(),
@@ -96,10 +95,12 @@ internal class MockLLMExecutor(
         prompt: Prompt,
         model: LLModel,
         tools: List<ToolDescriptor>
-    ): Flow<StreamFrame> = flow {
-        execute(prompt = prompt, model = model).forEach {
-            emit(it.toStreamFrame())
-        }
+    ): Flow<StreamFrame> {
+        val lastMessage = getLastMessage(prompt) ?: return streamResponseMatcher.defaultResponse
+
+        return findExactResponse(lastMessage, streamResponseMatcher.exactMatches)
+            ?: findPartialResponse(lastMessage, streamResponseMatcher.partialMatches)
+            ?: streamResponseMatcher.defaultResponse
     }
 
     /**
@@ -158,13 +159,10 @@ internal class MockLLMExecutor(
         }
 
         // Check partial response match
-        val partiallyMatchedResponse =
-            if (exactMatchedResponse == null) {
-                findPartialResponse(lastMessage, responseMatcher.partialMatches)
-                    ?: listOf()
-            } else {
-                listOf()
-            }
+        val partiallyMatchedResponse = exactMatchedResponse?.let { emptyList() }
+            ?: findPartialResponse(lastMessage, responseMatcher.partialMatches)
+            ?: listOf()
+
         if (partiallyMatchedResponse.any()) {
             logger.debug { "Returning response for partial prompt match: $partiallyMatchedResponse" }
         }
