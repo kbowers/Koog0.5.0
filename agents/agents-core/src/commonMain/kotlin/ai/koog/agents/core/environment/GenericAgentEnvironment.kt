@@ -103,10 +103,25 @@ internal class GenericAgentEnvironment(
     ): EnvironmentToolResultToAgentContent =
         allowToolCalls {
             logger.debug { "Handling tool call sent by server..." }
-            val tool = toolRegistry.getTool(content.toolName)
+            val tool = try {
+                toolRegistry.getTool(content.toolName)
+            } catch (e: Exception) {
+                // need to add a pipeline.onToolNotFound method
+                val message = e.message ?: "Tool \"${content.toolName}\" is not defined"
+                logger.error(e) { message }
+                return toolResult(
+                    message = message,
+                    toolCallId = content.toolCallId,
+                    toolName = content.toolName,
+                    agentId = agentId,
+                    result = null
+                )
+            }
+
             val toolArgs = try {
                 tool.decodeArgs(content.toolArgs)
             } catch (e: Exception) {
+                // need to add a pipeline.onToolParametersValidationFailed method
                 logger.error(e) { "Tool \"${tool.name}\" failed to parse arguments: ${content.toolArgs}" }
                 return toolResult(
                     message = "Tool \"${tool.name}\" failed to parse arguments because of ${e.message}!",
