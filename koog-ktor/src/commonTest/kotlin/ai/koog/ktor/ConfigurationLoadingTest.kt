@@ -32,6 +32,9 @@ class ConfigurationLoadingTest {
         // Verify Google configuration
         assertNotNull(koogConfig.llmConnections[LLMProvider.Google])
 
+        // Verify MistralAI configuration
+        assertNotNull(koogConfig.llmConnections[LLMProvider.MistralAI])
+
         // Verify OpenRouter configuration
         assertNotNull(koogConfig.llmConnections[LLMProvider.OpenRouter])
 
@@ -81,6 +84,7 @@ class ConfigurationLoadingTest {
         // Verify no other providers
         assertNull(koogConfig.llmConnections[LLMProvider.Anthropic])
         assertNull(koogConfig.llmConnections[LLMProvider.Google])
+        assertNull(koogConfig.llmConnections[LLMProvider.MistralAI])
         assertNull(koogConfig.llmConnections[LLMProvider.OpenRouter])
         assertNull(koogConfig.llmConnections[LLMProvider.DeepSeek])
         assertNull(koogConfig.llmConnections[LLMProvider.Ollama])
@@ -98,6 +102,7 @@ class ConfigurationLoadingTest {
         // Verify no other providers
         assertNull(koogConfig.llmConnections[LLMProvider.OpenAI])
         assertNull(koogConfig.llmConnections[LLMProvider.Google])
+        assertNull(koogConfig.llmConnections[LLMProvider.MistralAI])
         assertNull(koogConfig.llmConnections[LLMProvider.OpenRouter])
         assertNull(koogConfig.llmConnections[LLMProvider.DeepSeek])
         assertNull(koogConfig.llmConnections[LLMProvider.Ollama])
@@ -116,6 +121,25 @@ class ConfigurationLoadingTest {
         assertNull(koogConfig.llmConnections[LLMProvider.OpenAI])
         assertNull(koogConfig.llmConnections[LLMProvider.Anthropic])
         assertNull(koogConfig.llmConnections[LLMProvider.OpenRouter])
+        assertNull(koogConfig.llmConnections[LLMProvider.MistralAI])
+        assertNull(koogConfig.llmConnections[LLMProvider.DeepSeek])
+        assertNull(koogConfig.llmConnections[LLMProvider.Ollama])
+    }
+
+    @Test
+    fun testLoadMistralConfiguration() = runTest {
+        val koogConfig = applicationEnvironment {
+            config = createConfigFromResource("mistral_config.yaml")
+        }.loadAgentsConfig(GlobalScope)
+
+        // Verify Google configuration
+        assertNotNull(koogConfig.llmConnections[LLMProvider.MistralAI])
+
+        // Verify no other providers
+        assertNull(koogConfig.llmConnections[LLMProvider.OpenAI])
+        assertNull(koogConfig.llmConnections[LLMProvider.Anthropic])
+        assertNull(koogConfig.llmConnections[LLMProvider.OpenRouter])
+        assertNull(koogConfig.llmConnections[LLMProvider.Google])
         assertNull(koogConfig.llmConnections[LLMProvider.DeepSeek])
         assertNull(koogConfig.llmConnections[LLMProvider.Ollama])
     }
@@ -133,6 +157,7 @@ class ConfigurationLoadingTest {
         assertNull(koogConfig.llmConnections[LLMProvider.OpenAI])
         assertNull(koogConfig.llmConnections[LLMProvider.Anthropic])
         assertNull(koogConfig.llmConnections[LLMProvider.Google])
+        assertNull(koogConfig.llmConnections[LLMProvider.MistralAI])
         assertNull(koogConfig.llmConnections[LLMProvider.DeepSeek])
         assertNull(koogConfig.llmConnections[LLMProvider.Ollama])
     }
@@ -151,6 +176,7 @@ class ConfigurationLoadingTest {
         assertNull(koogConfig.llmConnections[LLMProvider.Anthropic])
         assertNull(koogConfig.llmConnections[LLMProvider.OpenRouter])
         assertNull(koogConfig.llmConnections[LLMProvider.Google])
+        assertNull(koogConfig.llmConnections[LLMProvider.MistralAI])
         assertNull(koogConfig.llmConnections[LLMProvider.Ollama])
     }
 
@@ -214,6 +240,13 @@ class ConfigurationLoadingTest {
                 config.put("koog.google.timeout.requestTimeoutMillis", "60000")
                 config.put("koog.google.timeout.connectTimeoutMillis", "30000")
                 config.put("koog.google.timeout.socketTimeoutMillis", "60000")
+
+                // MistralAI configuration
+                config.put("koog.mistral.apikey", "test-mistralai-api-key")
+                config.put("koog.mistral.baseUrl", "https://api.mistral.ai")
+                config.put("koog.mistral.timeout.requestTimeoutMillis", "60000")
+                config.put("koog.mistral.timeout.connectTimeoutMillis", "30000")
+                config.put("koog.mistral.timeout.socketTimeoutMillis", "60000")
 
                 // OpenRouter configuration
                 config.put("koog.openrouter.apikey", "test-openrouter-api-key")
@@ -280,6 +313,15 @@ class ConfigurationLoadingTest {
                 config.put("koog.google.timeout.requestTimeoutMillis", "60000")
                 config.put("koog.google.timeout.connectTimeoutMillis", "30000")
                 config.put("koog.google.timeout.socketTimeoutMillis", "60000")
+            }
+
+            "mistral_config.yaml" -> {
+                // Google configuration
+                config.put("koog.mistral.apikey", "test-mistralai-api-key")
+                config.put("koog.mistral.baseUrl", "https://api.mistral.ai")
+                config.put("koog.mistral.timeout.requestTimeoutMillis", "60000")
+                config.put("koog.mistral.timeout.connectTimeoutMillis", "30000")
+                config.put("koog.mistral.timeout.socketTimeoutMillis", "60000")
             }
 
             "openrouter_config.yaml" -> {
