@@ -132,6 +132,13 @@ public open class GoogleLLMClient(
         }
     }
 
+    /**
+     * Provides the Large Language Model (LLM) provider associated with this client.
+     *
+     * @return The LLM provider, which is Google for this implementation.
+     */
+    override fun llmProvider(): LLMProvider = LLMProvider.Google
+
     override suspend fun execute(prompt: Prompt, model: LLModel, tools: List<ToolDescriptor>): List<Message.Response> {
         logger.debug { "Executing prompt: $prompt with tools: $tools and model: $model" }
         require(model.capabilities.contains(LLMCapability.Completion)) {
@@ -273,7 +280,7 @@ public open class GoogleLLMClient(
      * @param tools Tools to include in the request
      * @return A formatted GoogleAI request
      */
-    private fun createGoogleRequest(prompt: Prompt, model: LLModel, tools: List<ToolDescriptor>): GoogleRequest {
+    internal fun createGoogleRequest(prompt: Prompt, model: LLModel, tools: List<ToolDescriptor>): GoogleRequest {
         val systemMessageParts = mutableListOf<GooglePart.Text>()
         val contents = mutableListOf<GoogleContent>()
         val pendingCalls = mutableListOf<GooglePart.FunctionCall>()
@@ -388,11 +395,12 @@ public open class GoogleLLMClient(
             responseJsonSchema = responseFormat?.responseJsonSchema,
             temperature = if (model.capabilities.contains(LLMCapability.Temperature)) prompt.params.temperature else null,
             candidateCount = if (model.capabilities.contains(LLMCapability.MultipleChoices)) prompt.params.numberOfChoices else null,
-            maxOutputTokens = 2048,
+            maxOutputTokens = prompt.params.maxTokens,
             thinkingConfig = GoogleThinkingConfig(
                 includeThoughts = prompt.params.includeThoughts.takeIf { it == true },
                 thinkingBudget = prompt.params.thinkingBudget
-            ).takeIf { it.includeThoughts != null || it.thinkingBudget != null }
+            ).takeIf { it.includeThoughts != null || it.thinkingBudget != null },
+            additionalProperties = prompt.params.additionalProperties
         )
 
         val functionCallingConfig = when (val toolChoice = prompt.params.toolChoice) {
@@ -431,7 +439,7 @@ public open class GoogleLLMClient(
                         }
 
                         val blob: GoogleData.Blob = when (val content = attachment.content) {
-                            is AttachmentContent.Binary -> GoogleData.Blob(attachment.mimeType, content.base64)
+                            is AttachmentContent.Binary -> GoogleData.Blob(attachment.mimeType, content.asBytes())
                             else -> throw IllegalArgumentException(
                                 "Unsupported image attachment content: ${content::class}"
                             )
@@ -446,7 +454,7 @@ public open class GoogleLLMClient(
                         }
 
                         val blob: GoogleData.Blob = when (val content = attachment.content) {
-                            is AttachmentContent.Binary -> GoogleData.Blob(attachment.mimeType, content.base64)
+                            is AttachmentContent.Binary -> GoogleData.Blob(attachment.mimeType, content.asBytes())
                             else -> throw IllegalArgumentException(
                                 "Unsupported audio attachment content: ${content::class}"
                             )
@@ -461,7 +469,7 @@ public open class GoogleLLMClient(
                         }
 
                         val blob: GoogleData.Blob = when (val content = attachment.content) {
-                            is AttachmentContent.Binary -> GoogleData.Blob(attachment.mimeType, content.base64)
+                            is AttachmentContent.Binary -> GoogleData.Blob(attachment.mimeType, content.asBytes())
                             else -> throw IllegalArgumentException(
                                 "Unsupported file attachment content: ${content::class}"
                             )
@@ -476,7 +484,7 @@ public open class GoogleLLMClient(
                         }
 
                         val blob: GoogleData.Blob = when (val content = attachment.content) {
-                            is AttachmentContent.Binary -> GoogleData.Blob(attachment.mimeType, content.base64)
+                            is AttachmentContent.Binary -> GoogleData.Blob(attachment.mimeType, content.asBytes())
                             else -> throw IllegalArgumentException(
                                 "Unsupported video attachment content: ${content::class}"
                             )

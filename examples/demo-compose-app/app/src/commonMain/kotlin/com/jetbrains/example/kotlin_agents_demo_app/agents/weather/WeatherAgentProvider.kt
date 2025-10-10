@@ -74,7 +74,7 @@ internal class WeatherAgentProvider : AgentProvider {
             edge(
                 nodeExecuteToolMultiple forwardTo nodeFinish
                     onCondition { it.singleOrNull()?.tool == ExitTool.name }
-                    transformed { it.single().result!!.toStringDefault() }
+                    transformed { it.single().result!!.toString() }
             )
 
             edge(
@@ -133,15 +133,15 @@ internal class WeatherAgentProvider : AgentProvider {
             toolRegistry = toolRegistry,
         ) {
             handleEvents {
-                onToolCall { ctx ->
+                onToolExecutionStarting { ctx ->
                     onToolCallEvent("Tool ${ctx.tool.name}, args ${ctx.toolArgs}")
                 }
 
-                onAgentRunError { ctx ->
+                onAgentExecutionFailed { ctx ->
                     onErrorEvent("${ctx.throwable.message}")
                 }
 
-                onAgentFinished { ctx ->
+                onAgentCompleted { ctx ->
                     // Skip finish event handling
                 }
             }

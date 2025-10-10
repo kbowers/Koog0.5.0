@@ -8,6 +8,7 @@ import ai.koog.prompt.dsl.Prompt
 import ai.koog.prompt.executor.clients.ConnectionTimeoutConfig
 import ai.koog.prompt.executor.clients.LLMClient
 import ai.koog.prompt.llm.LLMCapability
+import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.Attachment
 import ai.koog.prompt.message.AttachmentContent
@@ -119,6 +120,16 @@ public open class AnthropicLLMClient(
             socketTimeoutMillis = settings.timeoutConfig.socketTimeoutMillis
         }
     }
+
+    /**
+     * Provides the specific Large Language Model (LLM) provider used by the client.
+     *
+     * This method returns the LLM provider that the client is configured to use,
+     * allowing identification and configuration of provider-specific features.
+     *
+     * @return The LLM provider associated with this client, specifically `LLMProvider.Anthropic`.
+     */
+    override fun llmProvider(): LLMProvider = LLMProvider.Anthropic
 
     override suspend fun execute(prompt: Prompt, model: LLModel, tools: List<ToolDescriptor>): List<Message.Response> {
         logger.debug { "Executing prompt: $prompt with tools: $tools and model: $model" }
@@ -276,14 +287,16 @@ public open class AnthropicLLMClient(
         tools: List<ToolDescriptor>,
         model: LLModel,
         stream: Boolean
-    ): AnthropicMessageRequest {
+    ): String {
         val systemMessage = mutableListOf<SystemAnthropicMessage>()
         val messages = mutableListOf<AnthropicMessage>()
 
         for (message in prompt.messages) {
             when (message) {
                 is Message.System -> {
-                    systemMessage.add(SystemAnthropicMessage(message.content))
+                    if (!message.content.isEmpty()) {
+                        systemMessage.add(SystemAnthropicMessage(message.content))
+                    }
                 }
 
                 is Message.User -> {
@@ -365,7 +378,7 @@ public open class AnthropicLLMClient(
         }
 
         // Always include max_tokens as it's required by the API
-        return AnthropicMessageRequest(
+        val request = AnthropicMessageRequest(
             model = settings.modelVersionsMap[model]
                 ?: throw IllegalArgumentException("Unsupported model: $model"),
             messages = messages,
@@ -375,7 +388,9 @@ public open class AnthropicLLMClient(
             tools = if (tools.isNotEmpty()) anthropicTools else emptyList(), // Always provide a list for tools
             stream = stream,
             toolChoice = toolChoice,
+            additionalProperties = prompt.params.additionalProperties
         )
+        return json.encodeToString(AnthropicMessageRequestSerializer, request)
     }
 
     private fun Message.User.toAnthropicUserMessage(model: LLModel): AnthropicMessage {
@@ -393,7 +408,7 @@ public open class AnthropicLLMClient(
 
                         val imageSource: ImageSource = when (val content = attachment.content) {
                             is AttachmentContent.URL -> ImageSource.Url(content.url)
-                            is AttachmentContent.Binary -> ImageSource.Base64(content.base64, attachment.mimeType)
+                            is AttachmentContent.Binary -> ImageSource.Base64(content.asBase64(), attachment.mimeType)
                             else -> throw IllegalArgumentException(
                                 "Unsupported image attachment content: ${content::class}"
                             )
@@ -409,7 +424,7 @@ public open class AnthropicLLMClient(
 
                         val documentSource: DocumentSource = when (val content = attachment.content) {
                             is AttachmentContent.URL -> DocumentSource.Url(content.url)
-                            is AttachmentContent.Binary -> DocumentSource.Base64(content.base64, attachment.mimeType)
+                            is AttachmentContent.Binary -> DocumentSource.Base64(content.asBase64(), attachment.mimeType)
                             is AttachmentContent.PlainText -> DocumentSource.PlainText(
                                 content.text,
                                 attachment.mimeType

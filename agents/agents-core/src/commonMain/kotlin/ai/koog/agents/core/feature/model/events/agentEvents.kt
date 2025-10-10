@@ -12,14 +12,12 @@ import kotlinx.serialization.Serializable
  *
  * @property agentId The unique identifier of the AI agent;
  * @property runId The unique identifier of the AI agen run;
- * @property eventId A string representing the event type;
  * @property timestamp The timestamp of the event, in milliseconds since the Unix epoch.
  */
 @Serializable
-public data class AIAgentStartedEvent(
+public data class AgentStartingEvent(
     val agentId: String,
     val runId: String,
-    override val eventId: String = AIAgentStartedEvent::class.simpleName!!,
     override val timestamp: Long = Clock.System.now().toEpochMilliseconds(),
 ) : DefinedFeatureEvent()
 
@@ -33,15 +31,13 @@ public data class AIAgentStartedEvent(
  * @property agentId The unique identifier of the AI agent;
  * @property runId The unique identifier of the AI agen run;
  * @property result The result of the strategy execution, or null if unavailable;
- * @property eventId A string representing the event type;
  * @property timestamp The timestamp of the event, in milliseconds since the Unix epoch.
  */
 @Serializable
-public data class AIAgentFinishedEvent(
+public data class AgentCompletedEvent(
     val agentId: String,
     val runId: String,
     val result: String?,
-    override val eventId: String = AIAgentFinishedEvent::class.simpleName!!,
     override val timestamp: Long = Clock.System.now().toEpochMilliseconds(),
 ) : DefinedFeatureEvent()
 
@@ -51,20 +47,18 @@ public data class AIAgentFinishedEvent(
  * This event is used to capture error information during the execution of an AI agent
  * strategy, including details of the strategy and the encountered error.
  *
- * @constructor Creates an instance of [AIAgentRunErrorEvent].
+ * @constructor Creates an instance of [AgentExecutionFailedEvent].
  * @property agentId The unique identifier of the AI agent;
  * @property runId The unique identifier of the AI agen run;
  * @property error The [AIAgentError] instance encapsulating details about the encountered error,
  *                 such as its message, stack trace, and cause;
- * @property eventId A string representing the event type;
  * @property timestamp The timestamp of the event, in milliseconds since the Unix epoch.
  */
 @Serializable
-public data class AIAgentRunErrorEvent(
+public data class AgentExecutionFailedEvent(
     val agentId: String,
     val runId: String,
     val error: AIAgentError,
-    override val eventId: String = AIAgentRunErrorEvent::class.simpleName!!,
     override val timestamp: Long = Clock.System.now().toEpochMilliseconds(),
 ) : DefinedFeatureEvent()
 
@@ -73,12 +67,38 @@ public data class AIAgentRunErrorEvent(
  * by a unique `agentId`.
  *
  * @property agentId The unique identifier of the AI agent;
- * @property eventId A string representing the event type;
  * @property timestamp The timestamp of the event, in milliseconds since the Unix epoch.
  */
 @Serializable
-public data class AIAgentBeforeCloseEvent(
+public data class AgentClosingEvent(
     val agentId: String,
-    override val eventId: String = AIAgentBeforeCloseEvent::class.simpleName!!,
     override val timestamp: Long = Clock.System.now().toEpochMilliseconds(),
 ) : DefinedFeatureEvent()
+
+//region Deprecated
+
+@Deprecated(
+    message = "Use AgentStartingEvent instead",
+    replaceWith = ReplaceWith("AgentStartingEvent")
+)
+public typealias AIAgentStartedEvent = AgentStartingEvent
+
+@Deprecated(
+    message = "Use AgentCompletedEvent instead",
+    replaceWith = ReplaceWith("AgentCompletedEvent")
+)
+public typealias AIAgentFinishedEvent = AgentCompletedEvent
+
+@Deprecated(
+    message = "Use AgentExecutionFailedEvent instead",
+    replaceWith = ReplaceWith("AgentExecutionFailedEvent")
+)
+public typealias AIAgentRunErrorEvent = AgentExecutionFailedEvent
+
+@Deprecated(
+    message = "Use AgentClosingEvent instead",
+    replaceWith = ReplaceWith("AgentClosingEvent")
+)
+public typealias AIAgentBeforeCloseEvent = AgentClosingEvent
+
+//endregion Deprecated

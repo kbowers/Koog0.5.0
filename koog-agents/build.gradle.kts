@@ -12,12 +12,25 @@ val excluded = setOf(
     ":agents:agents-ext",
     ":agents:agents-features:agents-features-sql", // Optional SQL persistence provider
     ":agents:agents-mcp-server",
-    ":examples",
     ":integration-tests",
     ":test-utils",
     ":koog-spring-boot-starter",
     ":koog-ktor",
     ":docs",
+
+    ":a2a:a2a-core",
+    ":a2a:a2a-server",
+    ":a2a:a2a-client",
+    ":a2a:a2a-transport:a2a-transport-core-jsonrpc",
+    ":a2a:a2a-transport:a2a-transport-server-jsonrpc-http",
+    ":a2a:a2a-transport:a2a-transport-client-jsonrpc-http",
+    ":a2a:a2a-test",
+    ":a2a:test-tck:a2a-test-server-tck",
+
+    ":agents:agents-features:agents-features-a2a-core",
+    ":agents:agents-features:agents-features-a2a-server",
+    ":agents:agents-features:agents-features-a2a-client",
+
     project.path, // the current project should not depend on itself
 )
 
@@ -48,6 +61,7 @@ val included = setOf(
     ":prompt:prompt-executor:prompt-executor-clients:prompt-executor-openai-client",
     ":prompt:prompt-executor:prompt-executor-clients:prompt-executor-openai-client-base",
     ":prompt:prompt-executor:prompt-executor-clients:prompt-executor-openrouter-client",
+    ":prompt:prompt-executor:prompt-executor-clients:prompt-executor-dashscope-client",
     ":prompt:prompt-executor:prompt-executor-llms",
     ":prompt:prompt-executor:prompt-executor-llms-all",
     ":prompt:prompt-executor:prompt-executor-model",
@@ -58,7 +72,8 @@ val included = setOf(
     ":prompt:prompt-tokenizer",
     ":prompt:prompt-xml",
     ":rag:rag-base",
-    ":rag:vector-storage"
+    ":rag:vector-storage",
+    ":utils",
 )
 
 kotlin {

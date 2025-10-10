@@ -1,23 +1,25 @@
 package ai.koog.agents.features.sql.providers
 
+import ai.koog.agents.snapshot.providers.PersistenceUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
 import org.jetbrains.exposed.sql.transactions.transaction
 
 /**
- * PostgreSQL-specific implementation of [ExposedPersistencyStorageProvider] for managing
+ * PostgreSQL-specific implementation of [ExposedPersistenceStorageProvider] for managing
  * agent checkpoints in PostgreSQL databases.
  *
  * @constructor Initializes the PostgreSQL persistence provider with connection details.
  */
-public class PostgresPersistencyStorageProvider(
-    persistenceId: String,
+public class PostgresPersistenceStorageProvider(
     database: Database,
     tableName: String = "agent_checkpoints",
     ttlSeconds: Long? = null,
-    migrator: SQLPersistenceSchemaMigrator = PostgresPersistenceSchemaMigrator(database, tableName)
-) : ExposedPersistencyStorageProvider(persistenceId, database, tableName, ttlSeconds, migrator) {
+    migrator: SQLPersistenceSchemaMigrator = PostgresPersistenceSchemaMigrator(database, tableName),
+    json: Json = PersistenceUtils.defaultCheckpointJson
+) : ExposedPersistenceStorageProvider(database, tableName, ttlSeconds, migrator, json) {
 
     override suspend fun <T> transaction(block: suspend () -> T): T =
         newSuspendedTransaction(Dispatchers.IO, database) { block() }

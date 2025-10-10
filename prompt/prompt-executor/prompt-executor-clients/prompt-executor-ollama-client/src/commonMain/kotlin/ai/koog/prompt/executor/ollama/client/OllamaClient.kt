@@ -11,6 +11,7 @@ import ai.koog.prompt.executor.clients.LLMEmbeddingProvider
 import ai.koog.prompt.executor.ollama.client.dto.EmbeddingRequestDTO
 import ai.koog.prompt.executor.ollama.client.dto.EmbeddingResponseDTO
 import ai.koog.prompt.executor.ollama.client.dto.OllamaChatRequestDTO
+import ai.koog.prompt.executor.ollama.client.dto.OllamaChatRequestDTOSerializer
 import ai.koog.prompt.executor.ollama.client.dto.OllamaChatResponseDTO
 import ai.koog.prompt.executor.ollama.client.dto.OllamaErrorResponseDTO
 import ai.koog.prompt.executor.ollama.client.dto.OllamaModelsListResponseDTO
@@ -19,7 +20,6 @@ import ai.koog.prompt.executor.ollama.client.dto.OllamaPullModelResponseDTO
 import ai.koog.prompt.executor.ollama.client.dto.OllamaShowModelRequestDTO
 import ai.koog.prompt.executor.ollama.client.dto.OllamaShowModelResponseDTO
 import ai.koog.prompt.executor.ollama.client.dto.extractOllamaJsonFormat
-import ai.koog.prompt.executor.ollama.client.dto.extractOllamaOptions
 import ai.koog.prompt.executor.ollama.client.dto.getToolCalls
 import ai.koog.prompt.executor.ollama.client.dto.toOllamaChatMessages
 import ai.koog.prompt.executor.ollama.client.dto.toOllamaModelCard
@@ -56,19 +56,23 @@ import kotlinx.serialization.json.Json
 /**
  * Client for interacting with the Ollama API with comprehensive model support.
  *
+ * Implements:
+ * - [LLMClient] for executing prompts and streaming responses.
+ * - [LLMEmbeddingProvider] for generating embeddings from input text.
+ *
  * @param baseUrl The base URL of the Ollama server. Defaults to "http://localhost:11434".
  * @param baseClient The underlying HTTP client used for making requests.
  * @param timeoutConfig Configuration for connection, request, and socket timeouts.
  * @param clock Clock instance used for tracking response metadata timestamps.
- * Implements:
- * - LLMClient for executing prompts and streaming responses.
- * - LLMEmbeddingProvider for generating embeddings from input text.
+ * @param contextWindowStrategy The [ContextWindowStrategy] to use for computing context window lengths.
+ *   Defaults to [ContextWindowStrategy.None].
  */
 public class OllamaClient(
     public val baseUrl: String = "http://localhost:11434",
     baseClient: HttpClient = HttpClient(engineFactoryProvider()),
     timeoutConfig: ConnectionTimeoutConfig = ConnectionTimeoutConfig(),
-    private val clock: Clock = Clock.System
+    private val clock: Clock = Clock.System,
+    private val contextWindowStrategy: ContextWindowStrategy = ContextWindowStrategy.Companion.None,
 ) : LLMClient, LLMEmbeddingProvider {
 
     private companion object {
@@ -144,6 +148,13 @@ public class OllamaClient(
         }
     }
 
+    /**
+     * Provides the type of Language Learning Model (LLM) provider used by the client.
+     *
+     * @return The specific LLMProvider implementation, which is of type LLMProvider.Ollama.
+     */
+    override fun llmProvider(): LLMProvider = LLMProvider.Ollama
+
     override suspend fun execute(
         prompt: Prompt,
         model: LLModel,
@@ -151,17 +162,21 @@ public class OllamaClient(
     ): List<Message.Response> {
         require(model.provider == LLMProvider.Ollama) { "Model not supported by Ollama" }
 
-        val response = client.post(DEFAULT_MESSAGE_PATH) {
-            setBody(
-                OllamaChatRequestDTO(
-                    model = model.id,
-                    messages = prompt.toOllamaChatMessages(model),
-                    tools = if (tools.isNotEmpty()) tools.map { it.toOllamaTool() } else null,
-                    format = prompt.extractOllamaJsonFormat(),
-                    options = prompt.extractOllamaOptions(),
-                    stream = false,
-                )
+        val request = ollamaJson.encodeToString(
+            OllamaChatRequestDTOSerializer,
+            OllamaChatRequestDTO(
+                model = model.id,
+                messages = prompt.toOllamaChatMessages(model),
+                tools = if (tools.isNotEmpty()) tools.map { it.toOllamaTool() } else null,
+                format = prompt.extractOllamaJsonFormat(),
+                options = extractOllamaOptions(prompt, model),
+                stream = false,
+                additionalProperties = prompt.params.additionalProperties
             )
+        )
+
+        val response = client.post(DEFAULT_MESSAGE_PATH) {
+            setBody(request)
         }
 
         if (response.status.isSuccess()) {
@@ -229,15 +244,19 @@ public class OllamaClient(
     ): Flow<StreamFrame> = streamFrameFlow {
         require(model.provider == LLMProvider.Ollama) { "Model not supported by Ollama" }
 
-        val response = client.post(DEFAULT_MESSAGE_PATH) {
-            setBody(
-                OllamaChatRequestDTO(
-                    model = model.id,
-                    messages = prompt.toOllamaChatMessages(model),
-                    options = prompt.extractOllamaOptions(),
-                    stream = true,
-                )
+        val request = ollamaJson.encodeToString(
+            OllamaChatRequestDTOSerializer,
+            OllamaChatRequestDTO(
+                model = model.id,
+                messages = prompt.toOllamaChatMessages(model),
+                options = extractOllamaOptions(prompt, model),
+                stream = true,
+                additionalProperties = prompt.params.additionalProperties,
             )
+        )
+
+        val response = client.post(DEFAULT_MESSAGE_PATH) {
+            setBody(request)
         }
 
         val channel = response.bodyAsChannel()
@@ -263,6 +282,16 @@ public class OllamaClient(
                 continue
             }
         }
+    }
+
+    /**
+     * Prepare Ollama chat request options from the given prompt and model.
+     */
+    internal fun extractOllamaOptions(prompt: Prompt, model: LLModel): OllamaChatRequestDTO.Options {
+        return OllamaChatRequestDTO.Options(
+            temperature = prompt.params.temperature,
+            numCtx = contextWindowStrategy.computeContextLength(prompt, model),
+        )
     }
 
     /**

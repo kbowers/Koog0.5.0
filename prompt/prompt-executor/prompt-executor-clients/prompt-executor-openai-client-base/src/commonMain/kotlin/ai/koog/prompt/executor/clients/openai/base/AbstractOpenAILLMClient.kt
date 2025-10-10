@@ -12,7 +12,6 @@ import ai.koog.prompt.executor.clients.openai.base.models.Content
 import ai.koog.prompt.executor.clients.openai.base.models.JsonSchemaObject
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIBaseLLMResponse
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIBaseLLMStreamResponse
-import ai.koog.prompt.executor.clients.openai.base.models.OpenAIChoice
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIContentPart
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIFunction
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIMessage
@@ -22,8 +21,11 @@ import ai.koog.prompt.executor.clients.openai.base.models.OpenAIToolCall
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIToolChoice
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIToolFunction
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIUsage
+import ai.koog.prompt.executor.clients.openai.base.structure.OpenAIBasicJsonSchemaGenerator
+import ai.koog.prompt.executor.clients.openai.base.structure.OpenAIStandardJsonSchemaGenerator
 import ai.koog.prompt.executor.model.LLMChoice
 import ai.koog.prompt.llm.LLMCapability
+import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.Attachment
 import ai.koog.prompt.message.AttachmentContent
@@ -33,6 +35,9 @@ import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.streaming.StreamFrame
 import ai.koog.prompt.streaming.StreamFrameFlowBuilder
 import ai.koog.prompt.streaming.buildStreamFrameFlow
+import ai.koog.prompt.structure.RegisteredBasicJsonSchemaGenerators
+import ai.koog.prompt.structure.RegisteredStandardJsonSchemaGenerators
+import ai.koog.prompt.structure.annotations.InternalStructuredOutputApi
 import io.github.oshai.kotlinlogging.KLogger
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
@@ -87,6 +92,18 @@ public abstract class AbstractOpenAILLMClient<TResponse : OpenAIBaseLLMResponse,
     protected val clock: Clock = Clock.System,
     protected val logger: KLogger
 ) : LLMClient {
+
+    protected companion object {
+
+        /**
+         * Register basic and standard openai json schema generator for given provider
+         */
+        @OptIn(InternalStructuredOutputApi::class)
+        public fun registerOpenAIJsonSchemaGenerators(llmProvider: LLMProvider) {
+            RegisteredBasicJsonSchemaGenerators[llmProvider] = OpenAIBasicJsonSchemaGenerator
+            RegisteredStandardJsonSchemaGenerators[llmProvider] = OpenAIStandardJsonSchemaGenerator
+        }
+    }
 
     protected open val clientName: String = this::class.simpleName ?: "UnknownClient"
 
@@ -300,7 +317,7 @@ public abstract class AbstractOpenAILLMClient<TResponse : OpenAIBaseLLMResponse,
             model.requireCapability(LLMCapability.Vision.Image)
             val imageUrl = when (val attachmentContent = content) {
                 is AttachmentContent.URL -> attachmentContent.url
-                is AttachmentContent.Binary -> "data:$mimeType;base64,${attachmentContent.base64}"
+                is AttachmentContent.Binary -> "data:$mimeType;base64,${attachmentContent.asBase64()}"
                 else -> throw IllegalArgumentException("Unsupported image attachment content: ${attachmentContent::class}")
             }
             OpenAIContentPart.Image(OpenAIContentPart.ImageUrl(imageUrl))
@@ -309,7 +326,7 @@ public abstract class AbstractOpenAILLMClient<TResponse : OpenAIBaseLLMResponse,
         is Attachment.Audio -> {
             model.requireCapability(LLMCapability.Audio)
             val inputAudio = when (val attachmentContent = content) {
-                is AttachmentContent.Binary -> OpenAIContentPart.InputAudio(attachmentContent.base64, format)
+                is AttachmentContent.Binary -> OpenAIContentPart.InputAudio(attachmentContent.asBase64(), format)
                 else -> throw IllegalArgumentException("Unsupported audio attachment content: ${attachmentContent::class}")
             }
             OpenAIContentPart.Audio(inputAudio)
@@ -320,7 +337,7 @@ public abstract class AbstractOpenAILLMClient<TResponse : OpenAIBaseLLMResponse,
             when (val attachmentContent = content) {
                 is AttachmentContent.Binary -> {
                     val fileData = OpenAIContentPart.FileData(
-                        fileData = "data:$mimeType;base64,${attachmentContent.base64}",
+                        fileData = "data:$mimeType;base64,${attachmentContent.asBase64()}",
                         filename = fileName
                     )
                     OpenAIContentPart.File(fileData)
@@ -406,10 +423,10 @@ public abstract class AbstractOpenAILLMClient<TResponse : OpenAIBaseLLMResponse,
     }
 
     @OptIn(ExperimentalEncodingApi::class)
-    protected fun OpenAIChoice.toMessageResponses(metaInfo: ResponseMetaInfo): List<Message.Response> {
+    protected fun OpenAIMessage.toMessageResponses(finishReason: String?, metaInfo: ResponseMetaInfo): List<Message.Response> {
         return when {
-            message is OpenAIMessage.Assistant && !message.toolCalls.isNullOrEmpty() -> {
-                message.toolCalls.map { toolCall ->
+            this is OpenAIMessage.Assistant && !this.toolCalls.isNullOrEmpty() -> {
+                this.toolCalls.map { toolCall ->
                     Message.Tool.Call(
                         id = toolCall.id,
                         tool = toolCall.function.name,
@@ -419,20 +436,20 @@ public abstract class AbstractOpenAILLMClient<TResponse : OpenAIBaseLLMResponse,
                 }
             }
 
-            message.content != null -> listOf(
+            this.content != null -> listOf(
                 Message.Assistant(
-                    content = message.content!!.text(),
+                    content = this.content!!.text(),
                     finishReason = finishReason,
                     metaInfo = metaInfo
                 )
             )
 
-            message is OpenAIMessage.Assistant && message.audio?.data != null -> listOf(
+            this is OpenAIMessage.Assistant && this.audio?.data != null -> listOf(
                 Message.Assistant(
-                    content = message.audio.transcript.orEmpty(),
+                    content = this.audio.transcript.orEmpty(),
                     attachments = listOf(
                         Attachment.Audio(
-                            content = AttachmentContent.Binary.Base64(message.audio.data),
+                            content = AttachmentContent.Binary.Base64(this.audio.data),
                             format = "unknown", // FIXME: clarify format from response
                         )
                     ),

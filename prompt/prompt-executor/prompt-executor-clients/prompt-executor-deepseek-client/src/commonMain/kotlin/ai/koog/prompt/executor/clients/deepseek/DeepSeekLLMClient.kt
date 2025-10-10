@@ -5,6 +5,7 @@ import ai.koog.prompt.dsl.Prompt
 import ai.koog.prompt.executor.clients.ConnectionTimeoutConfig
 import ai.koog.prompt.executor.clients.LLMClient
 import ai.koog.prompt.executor.clients.deepseek.models.DeepSeekChatCompletionRequest
+import ai.koog.prompt.executor.clients.deepseek.models.DeepSeekChatCompletionRequestSerializer
 import ai.koog.prompt.executor.clients.deepseek.models.DeepSeekChatCompletionResponse
 import ai.koog.prompt.executor.clients.deepseek.models.DeepSeekChatCompletionStreamResponse
 import ai.koog.prompt.executor.clients.openai.base.AbstractOpenAILLMClient
@@ -13,6 +14,7 @@ import ai.koog.prompt.executor.clients.openai.base.models.OpenAIMessage
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAITool
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIToolChoice
 import ai.koog.prompt.executor.model.LLMChoice
+import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.streaming.StreamFrameFlowBuilder
@@ -55,7 +57,22 @@ public class DeepSeekLLMClient(
 
     private companion object {
         private val staticLogger = KotlinLogging.logger { }
+
+        init {
+            // On class load register custom OpenAI JSON schema generators for structured output.
+            registerOpenAIJsonSchemaGenerators(LLMProvider.DeepSeek)
+        }
     }
+
+    /**
+     * Returns the specific implementation of the `LLMProvider` associated with this client.
+     *
+     * In this case, it identifies the `DeepSeek` provider as the designated LLM provider
+     * for the client.
+     *
+     * @return The `LLMProvider` instance representing DeepSeek.
+     */
+    override fun llmProvider(): LLMProvider = LLMProvider.DeepSeek
 
     override fun serializeProviderChatRequest(
         messages: List<OpenAIMessage>,
@@ -83,14 +100,20 @@ public class DeepSeekLLMClient(
             tools = tools,
             topLogprobs = deepSeekParams.topLogprobs,
             topP = deepSeekParams.topP,
+            additionalProperties = deepSeekParams.additionalProperties,
         )
 
-        return json.encodeToString(request)
+        return json.encodeToString(DeepSeekChatCompletionRequestSerializer, request)
     }
 
     override fun processProviderChatResponse(response: DeepSeekChatCompletionResponse): List<LLMChoice> {
         require(response.choices.isNotEmpty()) { "Empty choices in response" }
-        return response.choices.map { it.toMessageResponses(createMetaInfo(response.usage)) }
+        return response.choices.map {
+            it.message.toMessageResponses(
+                it.finishReason,
+                createMetaInfo(response.usage),
+            )
+        }
     }
 
     override fun decodeStreamingResponse(data: String): DeepSeekChatCompletionStreamResponse =

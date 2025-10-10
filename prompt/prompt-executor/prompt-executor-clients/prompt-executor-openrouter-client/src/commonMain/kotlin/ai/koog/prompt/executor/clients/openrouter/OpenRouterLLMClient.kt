@@ -12,9 +12,11 @@ import ai.koog.prompt.executor.clients.openai.base.models.OpenAIStaticContent
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAITool
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIToolChoice
 import ai.koog.prompt.executor.clients.openrouter.models.OpenRouterChatCompletionRequest
+import ai.koog.prompt.executor.clients.openrouter.models.OpenRouterChatCompletionRequestSerializer
 import ai.koog.prompt.executor.clients.openrouter.models.OpenRouterChatCompletionResponse
 import ai.koog.prompt.executor.clients.openrouter.models.OpenRouterChatCompletionStreamResponse
 import ai.koog.prompt.executor.model.LLMChoice
+import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.streaming.StreamFrameFlowBuilder
@@ -57,7 +59,22 @@ public class OpenRouterLLMClient(
 
     private companion object {
         private val staticLogger = KotlinLogging.logger { }
+
+        init {
+            // On class load register custom OpenAI JSON schema generators for structured output.
+            registerOpenAIJsonSchemaGenerators(LLMProvider.OpenRouter)
+        }
     }
+
+    /**
+     * Returns the specific implementation of the `LLMProvider` associated with this client.
+     *
+     * In this case, it identifies the `OpenRouter` provider as the designated LLM provider
+     * for the client.
+     *
+     * @return The `LLMProvider` instance representing OpenRouter.
+     */
+    override fun llmProvider(): LLMProvider = LLMProvider.OpenRouter
 
     override fun serializeProviderChatRequest(
         messages: List<OpenAIMessage>,
@@ -95,14 +112,20 @@ public class OpenRouterLLMClient(
             route = openRouterParams.route,
             provider = openRouterParams.provider,
             user = openRouterParams.user,
+            additionalProperties = openRouterParams.additionalProperties,
         )
 
-        return json.encodeToString(request)
+        return json.encodeToString(OpenRouterChatCompletionRequestSerializer, request)
     }
 
     override fun processProviderChatResponse(response: OpenRouterChatCompletionResponse): List<LLMChoice> {
         require(response.choices.isNotEmpty()) { "Empty choices in response" }
-        return response.choices.map { it.toMessageResponses(createMetaInfo(response.usage)) }
+        return response.choices.map {
+            it.message.toMessageResponses(
+                it.finishReason,
+                createMetaInfo(response.usage),
+            )
+        }
     }
 
     override fun decodeStreamingResponse(data: String): OpenRouterChatCompletionStreamResponse =
@@ -114,11 +137,10 @@ public class OpenRouterLLMClient(
     override suspend fun StreamFrameFlowBuilder.processStreamingChunk(chunk: OpenRouterChatCompletionStreamResponse) {
         chunk.choices.firstOrNull()?.let { choice ->
             choice.delta.content?.let { emitAppend(it) }
-            choice.delta.toolCalls?.forEach { openAIToolCall ->
-                val index = openAIToolCall.index
+            choice.delta.toolCalls?.forEachIndexed { index, openAIToolCall ->
                 val id = openAIToolCall.id
-                val name = openAIToolCall.function?.name
-                val arguments = openAIToolCall.function?.arguments
+                val name = openAIToolCall.function.name
+                val arguments = openAIToolCall.function.arguments
                 upsertToolCall(index, id, name, arguments)
             }
             choice.finishReason?.let { emitEnd(it, createMetaInfo(chunk.usage)) }

@@ -17,62 +17,64 @@ class TestEventsCollector {
 
     val eventHandlerFeatureConfig: EventHandlerConfig.() -> Unit = {
 
-        onBeforeAgentStarted { eventContext ->
+        onAgentStarting { eventContext ->
             runId = eventContext.runId
             _collectedEvents.add(
-                "OnBeforeAgentStarted (agent id: ${eventContext.agent.id}, run id: ${eventContext.runId})"
+                "OnAgentStarting (agent id: ${eventContext.agent.id}, run id: ${eventContext.runId})"
             )
         }
 
-        onAgentFinished { eventContext ->
+        onAgentCompleted { eventContext ->
             _collectedEvents.add(
-                "OnAgentFinished (agent id: ${eventContext.agentId}, run id: ${eventContext.runId}, result: ${eventContext.result})"
+                "OnAgentCompleted (agent id: ${eventContext.agentId}, run id: ${eventContext.runId}, result: ${eventContext.result})"
             )
         }
 
-        onAgentRunError { eventContext ->
+        onAgentExecutionFailed { eventContext ->
             _collectedEvents.add(
-                "OnAgentRunError (agent id: ${eventContext.agentId}, run id: ${eventContext.runId}, error: ${eventContext.throwable.message})"
+                "OnAgentExecutionFailed (agent id: ${eventContext.agentId}, run id: ${eventContext.runId}, error: ${eventContext.throwable.message})"
             )
         }
 
-        onAgentBeforeClose { eventContext ->
-            _collectedEvents.add("OnAgentBeforeClose (agent id: ${eventContext.agentId})")
-        }
-
-        onStrategyStarted { eventContext ->
+        onAgentClosing { eventContext ->
             _collectedEvents.add(
-                "OnStrategyStarted (run id: ${eventContext.runId}, strategy: ${eventContext.strategy.name})"
+                "OnAgentClosing (agent id: ${eventContext.agentId})"
             )
         }
 
-        onStrategyFinished { eventContext ->
+        onStrategyStarting { eventContext ->
             _collectedEvents.add(
-                "OnStrategyFinished (run id: ${eventContext.runId}, strategy: ${eventContext.strategy.name}, result: ${eventContext.result})"
+                "OnStrategyStarting (run id: ${eventContext.runId}, strategy: ${eventContext.strategy.name})"
             )
         }
 
-        onBeforeNode { eventContext ->
+        onStrategyCompleted { eventContext ->
             _collectedEvents.add(
-                "OnBeforeNode (run id: ${eventContext.context.runId}, node: ${eventContext.node.name}, input: ${eventContext.input})"
+                "OnStrategyCompleted (run id: ${eventContext.runId}, strategy: ${eventContext.strategy.name}, result: ${eventContext.result})"
             )
         }
 
-        onAfterNode { eventContext ->
+        onNodeExecutionStarting { eventContext ->
             _collectedEvents.add(
-                "OnAfterNode (run id: ${eventContext.context.runId}, node: ${eventContext.node.name}, input: ${eventContext.input}, output: ${eventContext.output})"
+                "OnNodeExecutionStarting (run id: ${eventContext.context.runId}, node: ${eventContext.node.name}, input: ${eventContext.input})"
             )
         }
 
-        onNodeExecutionError { eventContext ->
+        onNodeExecutionCompleted { eventContext ->
             _collectedEvents.add(
-                "OnNodeExecutionError (run id: ${eventContext.context.runId}, node: ${eventContext.node.name}, error: ${eventContext.throwable.message})"
+                "OnNodeExecutionCompleted (run id: ${eventContext.context.runId}, node: ${eventContext.node.name}, input: ${eventContext.input}, output: ${eventContext.output})"
             )
         }
 
-        onBeforeLLMCall { eventContext ->
+        onNodeExecutionFailed { eventContext ->
             _collectedEvents.add(
-                "OnBeforeLLMCall (run id: ${eventContext.runId}, prompt: ${eventContext.prompt.traceString}, tools: [${
+                "OnNodeExecutionFailed (run id: ${eventContext.context.runId}, node: ${eventContext.node.name}, error: ${eventContext.throwable.message})"
+            )
+        }
+
+        onLLMCallStarting { eventContext ->
+            _collectedEvents.add(
+                "OnLLMCallStarting (run id: ${eventContext.runId}, prompt: ${eventContext.prompt.traceString}, tools: [${
                     eventContext.tools.joinToString {
                         it.name
                     }
@@ -80,9 +82,9 @@ class TestEventsCollector {
             )
         }
 
-        onAfterLLMCall { eventContext ->
+        onLLMCallCompleted { eventContext ->
             _collectedEvents.add(
-                "OnAfterLLMCall (run id: ${eventContext.runId}, prompt: ${eventContext.prompt.traceString}, model: ${eventContext.model.eventString}, tools: [${
+                "OnLLMCallCompleted (run id: ${eventContext.runId}, prompt: ${eventContext.prompt.traceString}, model: ${eventContext.model.eventString}, tools: [${
                     eventContext.tools.joinToString {
                         it.name
                     }
@@ -90,53 +92,53 @@ class TestEventsCollector {
             )
         }
 
-        onToolCall { eventContext ->
+        onToolCallStarting { eventContext ->
             _collectedEvents.add(
-                "OnToolCall (run id: ${eventContext.runId}, tool: ${eventContext.tool.name}, args: ${eventContext.toolArgs})"
+                "OnToolCallStarting (run id: ${eventContext.runId}, tool: ${eventContext.tool.name}, args: ${eventContext.toolArgs})"
             )
         }
 
-        onToolValidationError { eventContext ->
+        onToolValidationFailed { eventContext ->
             _collectedEvents.add(
-                "OnToolValidationError (run id: ${eventContext.runId}, tool: ${eventContext.tool.name}, args: ${eventContext.toolArgs}, value: ${eventContext.error})"
+                "OnToolValidationFailed (run id: ${eventContext.runId}, tool: ${eventContext.tool.name}, args: ${eventContext.toolArgs}, value: ${eventContext.error})"
             )
         }
 
-        onToolCallFailure { eventContext ->
+        onToolCallFailed { eventContext ->
             _collectedEvents.add(
-                "OnToolCallFailure (run id: ${eventContext.runId}, tool: ${eventContext.tool.name}, args: ${eventContext.toolArgs}, throwable: ${eventContext.throwable.message})"
+                "OnToolCallFailed (run id: ${eventContext.runId}, tool: ${eventContext.tool.name}, args: ${eventContext.toolArgs}, throwable: ${eventContext.throwable.message})"
             )
         }
 
-        onToolCallResult { eventContext ->
+        onToolCallCompleted { eventContext ->
             _collectedEvents.add(
-                "OnToolCallResult (run id: ${eventContext.runId}, tool: ${eventContext.tool.name}, args: ${eventContext.toolArgs}, result: ${eventContext.result})"
+                "OnToolCallCompleted (run id: ${eventContext.runId}, tool: ${eventContext.tool.name}, args: ${eventContext.toolArgs}, result: ${eventContext.result})"
             )
         }
 
-        onBeforeStream { eventContext ->
+        onLLMStreamingStarting { eventContext ->
             _collectedEvents.add(
-                "OnBeforeStream (run id: ${eventContext.runId}, prompt: ${eventContext.prompt.traceString}, model: ${eventContext.model.eventString}, tools: [${
+                "OnLLMStreamingStarting (run id: ${eventContext.runId}, prompt: ${eventContext.prompt.traceString}, model: ${eventContext.model.eventString}, tools: [${
                     eventContext.tools.joinToString { it.name }
                 }])"
             )
         }
 
-        onStreamFrame { eventContext ->
+        onLLMStreamingFrameReceived { eventContext ->
             _collectedEvents.add(
-                "OnStreamFrame (run id: ${eventContext.runId}, frame: ${eventContext.streamFrame})"
+                "OnLLMStreamingFrameReceived (run id: ${eventContext.runId}, frame: ${eventContext.streamFrame})"
             )
         }
 
-        onStreamError { eventContext ->
+        onLLMStreamingFailed { eventContext ->
             _collectedEvents.add(
-                "OnStreamError (run id: ${eventContext.runId}, error: ${eventContext.error.message})"
+                "OnLLMStreamingFailed (run id: ${eventContext.runId}, error: ${eventContext.error.message})"
             )
         }
 
-        onAfterStream { eventContext ->
+        onLLMStreamingCompleted { eventContext ->
             _collectedEvents.add(
-                "OnAfterStream (run id: ${eventContext.runId}, prompt: ${eventContext.prompt.traceString}, model: ${eventContext.model.eventString}, tools: [${
+                "OnLLMStreamingCompleted (run id: ${eventContext.runId}, prompt: ${eventContext.prompt.traceString}, model: ${eventContext.model.eventString}, tools: [${
                     eventContext.tools.joinToString { it.name }
                 }])"
             )

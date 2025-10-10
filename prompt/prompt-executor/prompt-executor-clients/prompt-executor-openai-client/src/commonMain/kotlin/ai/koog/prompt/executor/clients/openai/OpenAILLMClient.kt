@@ -11,6 +11,9 @@ import ai.koog.prompt.executor.clients.LLMEmbeddingProvider
 import ai.koog.prompt.executor.clients.openai.base.AbstractOpenAILLMClient
 import ai.koog.prompt.executor.clients.openai.base.OpenAIBasedSettings
 import ai.koog.prompt.executor.clients.openai.base.models.Content
+import ai.koog.prompt.executor.clients.openai.base.models.OpenAIAudioConfig
+import ai.koog.prompt.executor.clients.openai.base.models.OpenAIAudioFormat
+import ai.koog.prompt.executor.clients.openai.base.models.OpenAIAudioVoice
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIContentPart
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIMessage
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIModalities
@@ -20,20 +23,20 @@ import ai.koog.prompt.executor.clients.openai.base.models.OpenAIToolChoice
 import ai.koog.prompt.executor.clients.openai.models.InputContent
 import ai.koog.prompt.executor.clients.openai.models.Item
 import ai.koog.prompt.executor.clients.openai.models.OpenAIChatCompletionRequest
+import ai.koog.prompt.executor.clients.openai.models.OpenAIChatCompletionRequestSerializer
 import ai.koog.prompt.executor.clients.openai.models.OpenAIChatCompletionResponse
 import ai.koog.prompt.executor.clients.openai.models.OpenAIChatCompletionStreamResponse
 import ai.koog.prompt.executor.clients.openai.models.OpenAIEmbeddingRequest
 import ai.koog.prompt.executor.clients.openai.models.OpenAIEmbeddingResponse
 import ai.koog.prompt.executor.clients.openai.models.OpenAIOutputFormat
 import ai.koog.prompt.executor.clients.openai.models.OpenAIResponsesAPIRequest
+import ai.koog.prompt.executor.clients.openai.models.OpenAIResponsesAPIRequestSerializer
 import ai.koog.prompt.executor.clients.openai.models.OpenAIResponsesAPIResponse
 import ai.koog.prompt.executor.clients.openai.models.OpenAIResponsesTool
 import ai.koog.prompt.executor.clients.openai.models.OpenAIResponsesToolChoice
 import ai.koog.prompt.executor.clients.openai.models.OpenAIStreamEvent
 import ai.koog.prompt.executor.clients.openai.models.OpenAITextConfig
 import ai.koog.prompt.executor.clients.openai.models.OutputContent
-import ai.koog.prompt.executor.clients.openai.structure.OpenAIBasicJsonSchemaGenerator
-import ai.koog.prompt.executor.clients.openai.structure.OpenAIStandardJsonSchemaGenerator
 import ai.koog.prompt.executor.model.LLMChoice
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLMProvider
@@ -45,9 +48,6 @@ import ai.koog.prompt.message.ResponseMetaInfo
 import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.streaming.StreamFrame
 import ai.koog.prompt.streaming.StreamFrameFlowBuilder
-import ai.koog.prompt.structure.RegisteredBasicJsonSchemaGenerators
-import ai.koog.prompt.structure.RegisteredStandardJsonSchemaGenerators
-import ai.koog.prompt.structure.annotations.InternalStructuredOutputApi
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.flow.Flow
@@ -98,16 +98,15 @@ public open class OpenAILLMClient(
 ),
     LLMEmbeddingProvider {
 
-    @OptIn(InternalStructuredOutputApi::class)
-    private companion object {
-        private val staticLogger = KotlinLogging.logger { }
-
-        init {
-            // On class load register custom OpenAI JSON schema generators for structured output.
-            RegisteredBasicJsonSchemaGenerators[LLMProvider.OpenAI] = OpenAIBasicJsonSchemaGenerator
-            RegisteredStandardJsonSchemaGenerators[LLMProvider.OpenAI] = OpenAIStandardJsonSchemaGenerator
-        }
-    }
+    /**
+     * Returns the specific implementation of the `LLMProvider` associated with this client.
+     *
+     * In this case, it identifies the `OpenAI` provider as the designated LLM provider
+     * for the client.
+     *
+     * @return The `LLMProvider` instance representing OpenAI.
+     */
+    override fun llmProvider(): LLMProvider = LLMProvider.OpenAI
 
     override fun serializeProviderChatRequest(
         messages: List<OpenAIMessage>,
@@ -118,10 +117,15 @@ public open class OpenAILLMClient(
         stream: Boolean
     ): String {
         val chatParams = params.toOpenAIChatParams()
-        val modalities = if (chatParams.audio != null && model.supports(LLMCapability.Audio)) {
+        val modalities = if (model.supports(LLMCapability.Audio)) {
             listOf(OpenAIModalities.Text, OpenAIModalities.Audio)
         } else {
             null
+        }
+        val audioConfig = if (chatParams.audio == null && model.supports(LLMCapability.Audio)) {
+            OpenAIAudioConfig(OpenAIAudioFormat.MP3, OpenAIAudioVoice.Alloy)
+        } else {
+            chatParams.audio
         }
 
         val responseFormat = createResponseFormat(chatParams.schema, model)
@@ -129,7 +133,7 @@ public open class OpenAILLMClient(
         val request = OpenAIChatCompletionRequest(
             messages = messages,
             model = model.id,
-            audio = chatParams.audio,
+            audio = audioConfig,
             frequencyPenalty = chatParams.frequencyPenalty,
             logprobs = chatParams.logprobs,
             maxCompletionTokens = chatParams.maxTokens,
@@ -154,9 +158,10 @@ public open class OpenAILLMClient(
             topP = chatParams.topP,
             user = chatParams.user,
             webSearchOptions = chatParams.webSearchOptions,
+            additionalProperties = chatParams.additionalProperties,
         )
 
-        return json.encodeToString(request)
+        return json.encodeToString(OpenAIChatCompletionRequestSerializer, request)
     }
 
     private fun serializeResponsesAPIRequest(
@@ -204,14 +209,29 @@ public open class OpenAILLMClient(
             topP = params.topP,
             truncation = params.truncation,
             user = params.user,
+            additionalProperties = params.additionalProperties,
         )
 
-        return json.encodeToString(request)
+        return json.encodeToString(OpenAIResponsesAPIRequestSerializer, request)
+    }
+
+    private companion object {
+        private val staticLogger = KotlinLogging.logger { }
+
+        init {
+            // On class load register custom OpenAI JSON schema generators for structured output.
+            registerOpenAIJsonSchemaGenerators(LLMProvider.OpenAI)
+        }
     }
 
     override fun processProviderChatResponse(response: OpenAIChatCompletionResponse): List<LLMChoice> {
         require(response.choices.isNotEmpty()) { "Empty choices in response" }
-        return response.choices.map { it.toMessageResponses(createMetaInfo(response.usage)) }
+        return response.choices.map {
+            it.message.toMessageResponses(
+                it.finishReason,
+                createMetaInfo(response.usage),
+            )
+        }
     }
 
     override fun decodeStreamingResponse(data: String): OpenAIChatCompletionStreamResponse =
@@ -622,7 +642,7 @@ public open class OpenAILLMClient(
 
                         val imageUrl: String = when (val content = attachment.content) {
                             is AttachmentContent.URL -> content.url
-                            is AttachmentContent.Binary -> "data:${attachment.mimeType};base64,${content.base64}"
+                            is AttachmentContent.Binary -> "data:${attachment.mimeType};base64,${content.asBase64()}"
                             else -> throw IllegalArgumentException("Unsupported image attachment content: ${content::class}")
                         }
 
@@ -633,7 +653,7 @@ public open class OpenAILLMClient(
                         model.requireCapability(LLMCapability.Document)
 
                         val fileData = when (val content = attachment.content) {
-                            is AttachmentContent.Binary -> "data:${attachment.mimeType};base64,${content.base64}"
+                            is AttachmentContent.Binary -> "data:${attachment.mimeType};base64,${content.asBase64()}"
                             else -> null
                         }
 

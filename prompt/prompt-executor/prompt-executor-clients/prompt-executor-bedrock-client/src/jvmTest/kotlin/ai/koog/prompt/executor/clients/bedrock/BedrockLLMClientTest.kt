@@ -9,6 +9,7 @@ import ai.koog.prompt.executor.clients.ConnectionTimeoutConfig
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
+import aws.sdk.kotlin.runtime.auth.credentials.StaticCredentialsProvider
 import aws.sdk.kotlin.services.bedrockruntime.BedrockRuntimeClient
 import aws.sdk.kotlin.services.bedrockruntime.model.ApplyGuardrailRequest
 import aws.sdk.kotlin.services.bedrockruntime.model.ApplyGuardrailResponse
@@ -49,8 +50,10 @@ class BedrockLLMClientTest {
     @Test
     fun `can create BedrockLLMClient`() {
         val client = BedrockLLMClient(
-            awsAccessKeyId = "test-key",
-            awsSecretAccessKey = "test-secret",
+            credentialsProvider = StaticCredentialsProvider {
+                accessKeyId = "test-key"
+                secretAccessKey = "test-secret"
+            },
             settings = BedrockClientSettings(region = BedrockRegions.US_EAST_1.regionCode),
             clock = Clock.System
         )
@@ -134,7 +137,8 @@ class BedrockLLMClientTest {
         val claude4Models = listOf(
             BedrockModels.AnthropicClaude4Opus,
             BedrockModels.AnthropicClaude41Opus,
-            BedrockModels.AnthropicClaude4Sonnet
+            BedrockModels.AnthropicClaude4Sonnet,
+            BedrockModels.AnthropicClaude4_5Sonnet,
         )
 
         claude4Models.forEach { model ->
@@ -216,8 +220,10 @@ class BedrockLLMClientTest {
         )
 
         val client = BedrockLLMClient(
-            awsAccessKeyId = "test-key",
-            awsSecretAccessKey = "test-secret",
+            credentialsProvider = StaticCredentialsProvider {
+                accessKeyId = "test-key"
+                secretAccessKey = "test-secret"
+            },
             settings = customSettings,
             clock = Clock.System
         )
@@ -235,6 +241,7 @@ class BedrockLLMClientTest {
         assertTrue(BedrockModels.AnthropicClaude4Opus.id.contains("anthropic.claude-opus-4-20250514-v1:0"))
         assertTrue(BedrockModels.AnthropicClaude41Opus.id.contains("anthropic.claude-opus-4-1-20250805-v1:0"))
         assertTrue(BedrockModels.AnthropicClaude4Sonnet.id.contains("anthropic.claude-sonnet-4-20250514-v1:0"))
+        assertTrue(BedrockModels.AnthropicClaude4_5Sonnet.id.contains("anthropic.claude-sonnet-4-5-20250929-v1:0"))
         assertTrue(BedrockModels.AnthropicClaude35SonnetV2.id.contains("anthropic.claude-3-5-sonnet-20241022-v2:0"))
         assertTrue(BedrockModels.AnthropicClaude35Haiku.id.contains("anthropic.claude-3-5-haiku-20241022-v1:0"))
         assertTrue(BedrockModels.AnthropicClaude3Opus.id.contains("anthropic.claude-3-opus"))
@@ -293,17 +300,22 @@ class BedrockLLMClientTest {
         val claude4Opus = BedrockModels.AnthropicClaude4Opus
         val claude41Opus = BedrockModels.AnthropicClaude41Opus
         val claude4Sonnet = BedrockModels.AnthropicClaude4Sonnet
+        val claude45Sonnet = BedrockModels.AnthropicClaude4_5Sonnet
         assertTrue(claude4Opus.capabilities.contains(LLMCapability.Tools))
         assertTrue(claude4Opus.capabilities.contains(LLMCapability.ToolChoice))
         assertTrue(claude41Opus.capabilities.contains(LLMCapability.Tools))
         assertTrue(claude41Opus.capabilities.contains(LLMCapability.ToolChoice))
         assertTrue(claude4Sonnet.capabilities.contains(LLMCapability.Tools))
         assertTrue(claude4Sonnet.capabilities.contains(LLMCapability.ToolChoice))
+        assertTrue(claude45Sonnet.capabilities.contains(LLMCapability.Tools))
+        assertTrue(claude45Sonnet.capabilities.contains(LLMCapability.ToolChoice))
 
         // Mock client for testing tool call request generation
         val client = BedrockLLMClient(
-            awsAccessKeyId = "test-key",
-            awsSecretAccessKey = "test-secret",
+            credentialsProvider = StaticCredentialsProvider {
+                accessKeyId = "test-key"
+                secretAccessKey = "test-secret"
+            },
             settings = BedrockClientSettings(region = BedrockRegions.US_EAST_1.regionCode),
             clock = Clock.System
         )
@@ -321,6 +333,7 @@ class BedrockLLMClientTest {
         val claude4Opus = BedrockModels.AnthropicClaude4Opus
         val claude41Opus = BedrockModels.AnthropicClaude41Opus
         val claude4Sonnet = BedrockModels.AnthropicClaude4Sonnet
+        val claude45Sonnet = BedrockModels.AnthropicClaude4_5Sonnet
         assertTrue(claude4Opus.capabilities.contains(LLMCapability.Tools))
         assertTrue(claude4Opus.capabilities.contains(LLMCapability.ToolChoice))
         assertTrue(claude4Opus.capabilities.contains(LLMCapability.Vision.Image))
@@ -330,6 +343,9 @@ class BedrockLLMClientTest {
         assertTrue(claude4Sonnet.capabilities.contains(LLMCapability.Tools))
         assertTrue(claude4Sonnet.capabilities.contains(LLMCapability.ToolChoice))
         assertTrue(claude4Sonnet.capabilities.contains(LLMCapability.Vision.Image))
+        assertTrue(claude45Sonnet.capabilities.contains(LLMCapability.Tools))
+        assertTrue(claude45Sonnet.capabilities.contains(LLMCapability.ToolChoice))
+        assertTrue(claude45Sonnet.capabilities.contains(LLMCapability.Vision.Image))
 
         // Verify Claude 3.5 models have comprehensive tool support
         val claude35Sonnet = BedrockModels.AnthropicClaude35SonnetV2
@@ -455,8 +471,10 @@ class BedrockLLMClientTest {
     fun `moderate method throws exception when moderation guardrails settings are not provided`() = runTest {
         // Create client without moderation guardrails settings
         val client = BedrockLLMClient(
-            awsAccessKeyId = "test-key",
-            awsSecretAccessKey = "test-secret",
+            credentialsProvider = StaticCredentialsProvider {
+                accessKeyId = "test-key"
+                secretAccessKey = "test-secret"
+            },
             settings = BedrockClientSettings(region = BedrockRegions.US_EAST_1.regionCode),
             clock = Clock.System
         )

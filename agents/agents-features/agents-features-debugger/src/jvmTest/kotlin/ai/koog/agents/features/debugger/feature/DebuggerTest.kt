@@ -4,22 +4,28 @@ import ai.koog.agents.core.dsl.builder.forwardTo
 import ai.koog.agents.core.dsl.builder.strategy
 import ai.koog.agents.core.dsl.extension.nodeExecuteTool
 import ai.koog.agents.core.dsl.extension.nodeLLMRequest
+import ai.koog.agents.core.dsl.extension.nodeLLMRequestStreamingAndSendResults
 import ai.koog.agents.core.dsl.extension.nodeLLMSendToolResult
 import ai.koog.agents.core.dsl.extension.onAssistantMessage
 import ai.koog.agents.core.dsl.extension.onToolCall
-import ai.koog.agents.core.feature.model.events.AIAgentEventGraph
-import ai.koog.agents.core.feature.model.events.AIAgentEventGraphEdge
-import ai.koog.agents.core.feature.model.events.AIAgentEventGraphNode
-import ai.koog.agents.core.feature.model.events.AIAgentFinishedEvent
-import ai.koog.agents.core.feature.model.events.AIAgentGraphStrategyStartEvent
-import ai.koog.agents.core.feature.model.events.AIAgentNodeExecutionEndEvent
-import ai.koog.agents.core.feature.model.events.AIAgentNodeExecutionStartEvent
-import ai.koog.agents.core.feature.model.events.AIAgentStartedEvent
-import ai.koog.agents.core.feature.model.events.AIAgentStrategyFinishedEvent
-import ai.koog.agents.core.feature.model.events.AfterLLMCallEvent
-import ai.koog.agents.core.feature.model.events.BeforeLLMCallEvent
-import ai.koog.agents.core.feature.model.events.ToolCallEvent
-import ai.koog.agents.core.feature.model.events.ToolCallResultEvent
+import ai.koog.agents.core.feature.model.AIAgentError
+import ai.koog.agents.core.feature.model.events.AgentCompletedEvent
+import ai.koog.agents.core.feature.model.events.AgentStartingEvent
+import ai.koog.agents.core.feature.model.events.GraphStrategyStartingEvent
+import ai.koog.agents.core.feature.model.events.LLMCallCompletedEvent
+import ai.koog.agents.core.feature.model.events.LLMCallStartingEvent
+import ai.koog.agents.core.feature.model.events.LLMStreamingCompletedEvent
+import ai.koog.agents.core.feature.model.events.LLMStreamingFailedEvent
+import ai.koog.agents.core.feature.model.events.LLMStreamingFrameReceivedEvent
+import ai.koog.agents.core.feature.model.events.LLMStreamingStartingEvent
+import ai.koog.agents.core.feature.model.events.NodeExecutionCompletedEvent
+import ai.koog.agents.core.feature.model.events.NodeExecutionStartingEvent
+import ai.koog.agents.core.feature.model.events.StrategyCompletedEvent
+import ai.koog.agents.core.feature.model.events.StrategyEventGraph
+import ai.koog.agents.core.feature.model.events.StrategyEventGraphEdge
+import ai.koog.agents.core.feature.model.events.StrategyEventGraphNode
+import ai.koog.agents.core.feature.model.events.ToolCallCompletedEvent
+import ai.koog.agents.core.feature.model.events.ToolCallStartingEvent
 import ai.koog.agents.core.feature.remote.client.FeatureMessageRemoteClient
 import ai.koog.agents.core.feature.remote.client.config.DefaultClientConnectionConfig
 import ai.koog.agents.core.feature.remote.server.config.DefaultServerConnectionConfig
@@ -43,18 +49,27 @@ import ai.koog.agents.testing.tools.getMockExecutor
 import ai.koog.agents.testing.tools.mockLLMAnswer
 import ai.koog.agents.utils.use
 import ai.koog.prompt.dsl.Prompt
+import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.llm.LLModel
+import ai.koog.prompt.message.Message
+import ai.koog.prompt.streaming.StreamFrame
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.http.URLProtocol
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.IOException
 import org.junit.jupiter.api.Disabled
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -66,6 +81,15 @@ class DebuggerTest {
         private val defaultClientServerTimeout = 30.seconds
         private const val HOST = "127.0.0.1"
     }
+
+    private val testBaseClient: HttpClient
+        get() = HttpClient {
+            install(HttpRequestRetry) {
+                retryOnExceptionIf(maxRetries = 5) { _, cause ->
+                    cause is IOException
+                }
+            }
+        }
 
     @Test
     fun `test feature message remote writer collect events on agent run`() = runBlocking {
@@ -185,7 +209,11 @@ class DebuggerTest {
 
         // Client
         val clientJob = launch {
-            FeatureMessageRemoteClient(connectionConfig = clientConfig, scope = this).use { client ->
+            FeatureMessageRemoteClient(
+                connectionConfig = clientConfig,
+                baseClient = testBaseClient,
+                scope = this
+            ).use { client ->
 
                 val clientEventsCollector =
                     ClientEventsCollector(client = client, expectedEventsCount = 20)
@@ -198,23 +226,24 @@ class DebuggerTest {
                 collectEventsJob.join()
 
                 // Correct run id will be set after the 'collect events job' is finished.
-                val llmCallGraphNode = AIAgentEventGraphNode(id = nodeSendLLMCallName, name = nodeSendLLMCallName)
-                val executeToolGraphNode = AIAgentEventGraphNode(id = nodeExecuteToolName, name = nodeExecuteToolName)
-                val sendToolResultGraphNode = AIAgentEventGraphNode(id = nodeSendToolResultName, name = nodeSendToolResultName)
+                val llmCallGraphNode = StrategyEventGraphNode(id = nodeSendLLMCallName, name = nodeSendLLMCallName)
+                val executeToolGraphNode = StrategyEventGraphNode(id = nodeExecuteToolName, name = nodeExecuteToolName)
+                val sendToolResultGraphNode =
+                    StrategyEventGraphNode(id = nodeSendToolResultName, name = nodeSendToolResultName)
 
-                val startGraphNode = AIAgentEventGraphNode(id = "__start__", name = "__start__")
-                val finishGraphNode = AIAgentEventGraphNode(id = "__finish__", name = "__finish__")
+                val startGraphNode = StrategyEventGraphNode(id = "__start__", name = "__start__")
+                val finishGraphNode = StrategyEventGraphNode(id = "__finish__", name = "__finish__")
 
                 val expectedEvents = listOf(
-                    AIAgentStartedEvent(
+                    AgentStartingEvent(
                         agentId = agentId,
                         runId = clientEventsCollector.runId,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentGraphStrategyStartEvent(
+                    GraphStrategyStartingEvent(
                         runId = clientEventsCollector.runId,
                         strategyName = strategyName,
-                        graph = AIAgentEventGraph(
+                        graph = StrategyEventGraph(
                             nodes = listOf(
                                 startGraphNode,
                                 llmCallGraphNode,
@@ -223,18 +252,21 @@ class DebuggerTest {
                                 finishGraphNode,
                             ),
                             edges = listOf(
-                                AIAgentEventGraphEdge(sourceNode = startGraphNode, targetNode = llmCallGraphNode),
-                                AIAgentEventGraphEdge(sourceNode = llmCallGraphNode, targetNode = executeToolGraphNode),
-                                AIAgentEventGraphEdge(sourceNode = llmCallGraphNode, targetNode = finishGraphNode),
-                                AIAgentEventGraphEdge(
+                                StrategyEventGraphEdge(sourceNode = startGraphNode, targetNode = llmCallGraphNode),
+                                StrategyEventGraphEdge(
+                                    sourceNode = llmCallGraphNode,
+                                    targetNode = executeToolGraphNode,
+                                ),
+                                StrategyEventGraphEdge(sourceNode = llmCallGraphNode, targetNode = finishGraphNode),
+                                StrategyEventGraphEdge(
                                     sourceNode = executeToolGraphNode,
                                     targetNode = sendToolResultGraphNode
                                 ),
-                                AIAgentEventGraphEdge(
+                                StrategyEventGraphEdge(
                                     sourceNode = sendToolResultGraphNode,
                                     targetNode = finishGraphNode
                                 ),
-                                AIAgentEventGraphEdge(
+                                StrategyEventGraphEdge(
                                     sourceNode = sendToolResultGraphNode,
                                     targetNode = executeToolGraphNode
                                 )
@@ -242,60 +274,60 @@ class DebuggerTest {
                         ),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionStartEvent(
+                    NodeExecutionStartingEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "__start__",
                         input = userPrompt,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionEndEvent(
+                    NodeExecutionCompletedEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "__start__",
                         input = userPrompt,
                         output = userPrompt,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionStartEvent(
+                    NodeExecutionStartingEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "test-llm-call",
                         input = userPrompt,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    BeforeLLMCallEvent(
+                    LLMCallStartingEvent(
                         runId = clientEventsCollector.runId,
                         prompt = expectedLLMCallPrompt,
                         model = testModel.eventString,
                         tools = listOf(dummyTool.name),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AfterLLMCallEvent(
+                    LLMCallCompletedEvent(
                         runId = clientEventsCollector.runId,
                         prompt = expectedLLMCallPrompt,
                         model = testModel.eventString,
                         responses = listOf(toolCallMessage(dummyTool.name, content = """{"dummy":"test"}""")),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionEndEvent(
+                    NodeExecutionCompletedEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "test-llm-call",
                         input = userPrompt,
                         output = toolCallMessage(dummyTool.name, content = """{"dummy":"test"}""").toString(),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionStartEvent(
+                    NodeExecutionStartingEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "test-tool-call",
                         input = toolCallMessage(dummyTool.name, content = """{"dummy":"test"}""").toString(),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    ToolCallEvent(
+                    ToolCallStartingEvent(
                         runId = clientEventsCollector.runId,
                         toolCallId = "0",
                         toolName = dummyTool.name,
                         toolArgs = dummyTool.encodeArgs(DummyTool.Args("test")),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    ToolCallResultEvent(
+                    ToolCallCompletedEvent(
                         runId = clientEventsCollector.runId,
                         toolCallId = "0",
                         toolName = dummyTool.name,
@@ -303,60 +335,60 @@ class DebuggerTest {
                         result = dummyTool.result,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionEndEvent(
+                    NodeExecutionCompletedEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "test-tool-call",
                         input = toolCallMessage(dummyTool.name, content = """{"dummy":"test"}""").toString(),
                         output = toolResult("0", dummyTool.name, dummyTool.result, dummyTool.result).toString(),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionStartEvent(
+                    NodeExecutionStartingEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "test-node-llm-send-tool-result",
                         input = toolResult("0", dummyTool.name, dummyTool.result, dummyTool.result).toString(),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    BeforeLLMCallEvent(
+                    LLMCallStartingEvent(
                         runId = clientEventsCollector.runId,
                         prompt = expectedLLMCallWithToolsPrompt,
                         model = testModel.eventString,
                         tools = listOf(dummyTool.name),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AfterLLMCallEvent(
+                    LLMCallCompletedEvent(
                         runId = clientEventsCollector.runId,
                         prompt = expectedLLMCallWithToolsPrompt,
                         model = testModel.eventString,
                         responses = listOf(assistantMessage(mockResponse)),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionEndEvent(
+                    NodeExecutionCompletedEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "test-node-llm-send-tool-result",
                         input = toolResult("0", dummyTool.name, dummyTool.result, dummyTool.result).toString(),
                         output = assistantMessage(mockResponse).toString(),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionStartEvent(
+                    NodeExecutionStartingEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "__finish__",
                         input = mockResponse,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionEndEvent(
+                    NodeExecutionCompletedEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "__finish__",
                         input = mockResponse,
                         output = mockResponse,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentStrategyFinishedEvent(
+                    StrategyCompletedEvent(
                         runId = clientEventsCollector.runId,
                         strategyName = strategyName,
                         result = mockResponse,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentFinishedEvent(
+                    AgentCompletedEvent(
                         agentId = agentId,
                         runId = clientEventsCollector.runId,
                         result = mockResponse,
@@ -370,6 +402,350 @@ class DebuggerTest {
                     "expectedEventsCount variable in the test need to be updated"
                 )
                 assertContentEquals(expectedEvents, clientEventsCollector.collectedEvents)
+
+                isClientFinished.complete(true)
+            }
+        }
+
+        val isFinishedOrNull = withTimeoutOrNull(defaultClientServerTimeout) {
+            listOf(clientJob, serverJob).joinAll()
+        }
+
+        assertNotNull(isFinishedOrNull, "Client or server did not finish in time")
+    }
+
+    @Test
+    fun `test feature message remote writer collect streaming success events on agent run`() = runBlocking {
+        // Agent Config
+        val agentId = "test-agent-id"
+
+        val userPrompt = "Call the dummy tool with argument: test"
+        val systemPrompt = "Test system prompt"
+        val assistantPrompt = "Test assistant prompt"
+        val promptId = "Test prompt id"
+
+        // Tools
+        val dummyTool = DummyTool()
+
+        val toolRegistry = ToolRegistry {
+            tool(dummyTool)
+        }
+
+        // Model
+        val testModel = LLModel(
+            provider = MockLLMProvider(),
+            id = "test-llm-id",
+            capabilities = emptyList(),
+            contextLength = 1_000,
+        )
+
+        // Prompt
+        val expectedPrompt = Prompt(
+            messages = listOf(
+                systemMessage(systemPrompt),
+                userMessage(userPrompt),
+                assistantMessage(assistantPrompt)
+            ),
+            id = promptId
+        )
+
+        val expectedLLMCallPrompt = expectedPrompt.copy(
+            messages = expectedPrompt.messages
+        )
+
+        // Executor
+        val testLLMResponse = "Default test response"
+
+        val mockExecutor = getMockExecutor {
+            mockLLMAnswer(testLLMResponse).asDefaultResponse onUserRequestEquals userPrompt
+        }
+
+        // Test Data
+        val port = findAvailablePort()
+        val clientConfig = DefaultClientConnectionConfig(host = HOST, port = port, protocol = URLProtocol.HTTP)
+
+        val isClientFinished = CompletableDeferred<Boolean>()
+        val isServerStarted = CompletableDeferred<Boolean>()
+
+        // Server
+        val serverJob = launch {
+            val strategy = strategy<String, String>("tracing-streaming-success") {
+                val streamAndCollect by nodeLLMRequestStreamingAndSendResults<String>("stream-and-collect")
+
+                edge(nodeStart forwardTo streamAndCollect)
+                edge(
+                    streamAndCollect forwardTo nodeFinish transformed { messages ->
+                        messages.firstOrNull()?.content ?: ""
+                    }
+                )
+            }
+
+            createAgent(
+                agentId = agentId,
+                strategy = strategy,
+                promptId = promptId,
+                userPrompt = userPrompt,
+                systemPrompt = systemPrompt,
+                assistantPrompt = assistantPrompt,
+                toolRegistry = toolRegistry,
+                promptExecutor = mockExecutor,
+                model = testModel,
+            ) {
+                install(Debugger) {
+                    setPort(port)
+
+                    launch {
+                        val messageProcessor = messageProcessors.single() as FeatureMessageRemoteWriter
+                        val isServerStartedCheck = withTimeoutOrNull(defaultClientServerTimeout) {
+                            messageProcessor.isOpen.first { it }
+                        } != null
+
+                        assertTrue(isServerStartedCheck, "Server did not start in time")
+                        isServerStarted.complete(true)
+                    }
+                }
+            }.use { agent ->
+                agent.run(userPrompt)
+                isClientFinished.await()
+            }
+        }
+
+        // Client
+        val clientJob = launch {
+            FeatureMessageRemoteClient(
+                connectionConfig = clientConfig,
+                baseClient = testBaseClient,
+                scope = this
+            ).use { client ->
+
+                val clientEventsCollector =
+                    ClientEventsCollector(client = client, expectedEventsCount = 13)
+
+                val collectEventsJob =
+                    clientEventsCollector.startCollectEvents(coroutineScope = this@launch)
+
+                isServerStarted.await()
+                client.connect()
+                collectEventsJob.join()
+
+                // Correct run id will be set after the 'collect events job' is finished.
+                val expectedEvents = listOf(
+                    LLMStreamingStartingEvent(
+                        runId = clientEventsCollector.runId,
+                        prompt = expectedLLMCallPrompt,
+                        model = testModel.eventString,
+                        tools = listOf(dummyTool.name),
+                        timestamp = testClock.now().toEpochMilliseconds(),
+                    ),
+                    LLMStreamingFrameReceivedEvent(
+                        runId = clientEventsCollector.runId,
+                        frame = StreamFrame.Append(testLLMResponse),
+                        timestamp = testClock.now().toEpochMilliseconds(),
+                    ),
+                    LLMStreamingCompletedEvent(
+                        runId = clientEventsCollector.runId,
+                        prompt = expectedLLMCallPrompt,
+                        model = testModel.eventString,
+                        tools = listOf(dummyTool.name),
+                        timestamp = testClock.now().toEpochMilliseconds(),
+                    )
+                )
+
+                val actualEvents = clientEventsCollector.collectedEvents.filter { event ->
+                    event is LLMStreamingStartingEvent ||
+                        event is LLMStreamingFrameReceivedEvent ||
+                        event is LLMStreamingFailedEvent ||
+                        event is LLMStreamingCompletedEvent
+                }
+
+                assertEquals(expectedEvents.size, actualEvents.size)
+                assertContentEquals(expectedEvents, actualEvents)
+
+                isClientFinished.complete(true)
+            }
+        }
+
+        val isFinishedOrNull = withTimeoutOrNull(defaultClientServerTimeout) {
+            listOf(clientJob, serverJob).joinAll()
+        }
+
+        assertNotNull(isFinishedOrNull, "Client or server did not finish in time")
+    }
+
+    @Test
+    fun `test feature message remote writer collect streaming failed events on agent run`() = runBlocking {
+        // Agent Config
+        val agentId = "test-agent-id"
+
+        val userPrompt = "Call the dummy tool with argument: test"
+        val systemPrompt = "Test system prompt"
+        val assistantPrompt = "Test assistant prompt"
+        val promptId = "Test prompt id"
+
+        // Tools
+        val dummyTool = DummyTool()
+
+        val toolRegistry = ToolRegistry {
+            tool(dummyTool)
+        }
+
+        // Model
+        val testModel = LLModel(
+            provider = MockLLMProvider(),
+            id = "test-llm-id",
+            capabilities = emptyList(),
+            contextLength = 1_000,
+        )
+
+        // Prompt
+        val expectedPrompt = Prompt(
+            messages = listOf(
+                systemMessage(systemPrompt),
+                userMessage(userPrompt),
+                assistantMessage(assistantPrompt)
+            ),
+            id = promptId
+        )
+
+        val expectedLLMCallPrompt = expectedPrompt.copy(
+            messages = expectedPrompt.messages
+        )
+
+        // Executor
+        val testStreamingErrorMessage = "Test streaming error"
+        var testStreamingStackTrace = ""
+
+        val testStreamingExecutor = object : PromptExecutor {
+            override suspend fun execute(
+                prompt: Prompt,
+                model: LLModel,
+                tools: List<ai.koog.agents.core.tools.ToolDescriptor>
+            ): List<Message.Response> = emptyList()
+
+            override fun executeStreaming(
+                prompt: Prompt,
+                model: LLModel,
+                tools: List<ai.koog.agents.core.tools.ToolDescriptor>
+            ): Flow<StreamFrame> = flow {
+                val testException = IllegalStateException(testStreamingErrorMessage)
+                testStreamingStackTrace = testException.stackTraceToString()
+                throw testException
+            }
+
+            override suspend fun moderate(
+                prompt: Prompt,
+                model: LLModel
+            ): ai.koog.prompt.dsl.ModerationResult {
+                throw UnsupportedOperationException("Not used in test")
+            }
+        }
+
+        // Test Data
+        val port = findAvailablePort()
+        val clientConfig = DefaultClientConnectionConfig(host = HOST, port = port, protocol = URLProtocol.HTTP)
+
+        val isClientFinished = CompletableDeferred<Boolean>()
+        val isServerStarted = CompletableDeferred<Boolean>()
+
+        // Server
+        val serverJob = launch {
+            val strategy = strategy<String, String>("tracing-streaming-success") {
+                val streamAndCollect by nodeLLMRequestStreamingAndSendResults<String>("stream-and-collect")
+
+                edge(nodeStart forwardTo streamAndCollect)
+                edge(
+                    streamAndCollect forwardTo nodeFinish transformed { messages ->
+                        messages.firstOrNull()?.content ?: ""
+                    }
+                )
+            }
+
+            createAgent(
+                agentId = agentId,
+                strategy = strategy,
+                promptId = promptId,
+                userPrompt = userPrompt,
+                systemPrompt = systemPrompt,
+                assistantPrompt = assistantPrompt,
+                toolRegistry = toolRegistry,
+                promptExecutor = testStreamingExecutor,
+                model = testModel,
+            ) {
+                install(Debugger) {
+                    setPort(port)
+
+                    launch {
+                        val messageProcessor = messageProcessors.single() as FeatureMessageRemoteWriter
+                        val isServerStartedCheck = withTimeoutOrNull(defaultClientServerTimeout) {
+                            messageProcessor.isOpen.first { it }
+                        } != null
+
+                        assertTrue(isServerStartedCheck, "Server did not start in time")
+                        isServerStarted.complete(true)
+                    }
+                }
+            }.use { agent ->
+                val throwable = assertFails {
+                    agent.run(userPrompt)
+                }
+
+                isClientFinished.await()
+
+                assertTrue(throwable is IllegalStateException)
+                assertEquals(testStreamingErrorMessage, throwable.message)
+            }
+        }
+
+        // Client
+        val clientJob = launch {
+            FeatureMessageRemoteClient(
+                connectionConfig = clientConfig,
+                baseClient = testBaseClient,
+                scope = this
+            ).use { client ->
+
+                val clientEventsCollector =
+                    ClientEventsCollector(client = client, expectedEventsCount = 9)
+
+                val collectEventsJob =
+                    clientEventsCollector.startCollectEvents(coroutineScope = this@launch)
+
+                isServerStarted.await()
+                client.connect()
+                collectEventsJob.join()
+
+                // Correct run id will be set after the 'collect events job' is finished.
+                val expectedEvents = listOf(
+                    LLMStreamingStartingEvent(
+                        runId = clientEventsCollector.runId,
+                        prompt = expectedLLMCallPrompt,
+                        model = testModel.eventString,
+                        tools = listOf(dummyTool.name),
+                        timestamp = testClock.now().toEpochMilliseconds(),
+                    ),
+                    LLMStreamingFailedEvent(
+                        runId = clientEventsCollector.runId,
+                        error = AIAgentError(testStreamingErrorMessage, testStreamingStackTrace),
+                        timestamp = testClock.now().toEpochMilliseconds()
+                    ),
+                    LLMStreamingCompletedEvent(
+                        runId = clientEventsCollector.runId,
+                        prompt = expectedLLMCallPrompt,
+                        model = testModel.eventString,
+                        tools = listOf(dummyTool.name),
+                        timestamp = testClock.now().toEpochMilliseconds(),
+                    )
+                )
+
+                val actualEvents = clientEventsCollector.collectedEvents.filter { event ->
+                    event is LLMStreamingStartingEvent ||
+                        event is LLMStreamingFrameReceivedEvent ||
+                        event is LLMStreamingFailedEvent ||
+                        event is LLMStreamingCompletedEvent
+                }
+
+                assertEquals(expectedEvents.size, actualEvents.size)
+                assertContentEquals(expectedEvents, actualEvents)
 
                 isClientFinished.complete(true)
             }
@@ -429,7 +805,11 @@ class DebuggerTest {
 
         // Client
         val clientJob = launch {
-            FeatureMessageRemoteClient(connectionConfig = clientConfig, scope = this).use { client ->
+            FeatureMessageRemoteClient(
+                connectionConfig = clientConfig,
+                baseClient = testBaseClient,
+                scope = this
+            ).use { client ->
 
                 val clientEventsCollector = ClientEventsCollector(client = client, expectedEventsCount = 6)
                 val collectEventsJob = clientEventsCollector.startCollectEvents(coroutineScope = this@launch)
@@ -437,49 +817,49 @@ class DebuggerTest {
                 client.connect()
                 collectEventsJob.join()
 
-                val startGraphNode = AIAgentEventGraphNode(id = "__start__", name = "__start__")
-                val finishGraphNode = AIAgentEventGraphNode(id = "__finish__", name = "__finish__")
+                val startGraphNode = StrategyEventGraphNode(id = "__start__", name = "__start__")
+                val finishGraphNode = StrategyEventGraphNode(id = "__finish__", name = "__finish__")
 
                 // Correct run id will be set after the 'collect events job' is finished.
                 val expectedEvents = listOf(
-                    AIAgentStartedEvent(
+                    AgentStartingEvent(
                         agentId = agentId,
                         runId = clientEventsCollector.runId,
                     ),
-                    AIAgentGraphStrategyStartEvent(
+                    GraphStrategyStartingEvent(
                         runId = clientEventsCollector.runId,
                         strategyName = strategyName,
-                        graph = AIAgentEventGraph(
+                        graph = StrategyEventGraph(
                             nodes = listOf(
                                 startGraphNode,
                                 finishGraphNode
                             ),
                             edges = listOf(
-                                AIAgentEventGraphEdge(sourceNode = startGraphNode, targetNode = finishGraphNode)
+                                StrategyEventGraphEdge(sourceNode = startGraphNode, targetNode = finishGraphNode)
                             )
                         ),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionStartEvent(
+                    NodeExecutionStartingEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "__start__",
                         input = userPrompt,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionEndEvent(
+                    NodeExecutionCompletedEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "__start__",
                         input = userPrompt,
                         output = userPrompt,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentStrategyFinishedEvent(
+                    StrategyCompletedEvent(
                         runId = clientEventsCollector.runId,
                         strategyName = strategyName,
                         result = userPrompt,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentFinishedEvent(
+                    AgentCompletedEvent(
                         agentId = agentId,
                         runId = clientEventsCollector.runId,
                         result = userPrompt,
@@ -518,7 +898,10 @@ class DebuggerTest {
 
         // Check default port available
         val isDefaultPortAvailable = NetUtil.isPortAvailable(DefaultServerConnectionConfig.DEFAULT_PORT)
-        assertTrue(isDefaultPortAvailable, "Default port ${DefaultServerConnectionConfig.DEFAULT_PORT} is not available")
+        assertTrue(
+            isDefaultPortAvailable,
+            "Default port ${DefaultServerConnectionConfig.DEFAULT_PORT} is not available"
+        )
 
         val clientConfig = DefaultClientConnectionConfig(
             host = HOST,
@@ -551,7 +934,11 @@ class DebuggerTest {
 
         // Client
         val clientJob = launch {
-            FeatureMessageRemoteClient(connectionConfig = clientConfig, scope = this).use { client ->
+            FeatureMessageRemoteClient(
+                connectionConfig = clientConfig,
+                baseClient = testBaseClient,
+                scope = this
+            ).use { client ->
 
                 val clientEventsCollector = ClientEventsCollector(client = client, expectedEventsCount = 8)
                 val collectEventsJob = clientEventsCollector.startCollectEvents(coroutineScope = this@launch)
@@ -559,63 +946,63 @@ class DebuggerTest {
                 client.connect()
                 collectEventsJob.join()
 
-                val startGraphNode = AIAgentEventGraphNode(id = "__start__", name = "__start__")
-                val finishGraphNode = AIAgentEventGraphNode(id = "__finish__", name = "__finish__")
+                val startGraphNode = StrategyEventGraphNode(id = "__start__", name = "__start__")
+                val finishGraphNode = StrategyEventGraphNode(id = "__finish__", name = "__finish__")
 
                 // Correct run id will be set after the 'collect events job' is finished.
                 val expectedEvents = listOf(
-                    AIAgentStartedEvent(
+                    AgentStartingEvent(
                         agentId = agentId,
                         runId = clientEventsCollector.runId,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentGraphStrategyStartEvent(
+                    GraphStrategyStartingEvent(
                         runId = clientEventsCollector.runId,
                         strategyName = strategyName,
-                        graph = AIAgentEventGraph(
+                        graph = StrategyEventGraph(
                             nodes = listOf(
                                 startGraphNode,
                                 finishGraphNode
                             ),
                             edges = listOf(
-                                AIAgentEventGraphEdge(startGraphNode, finishGraphNode)
+                                StrategyEventGraphEdge(startGraphNode, finishGraphNode)
                             )
                         ),
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionStartEvent(
+                    NodeExecutionStartingEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "__start__",
                         input = userPrompt,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionEndEvent(
+                    NodeExecutionCompletedEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "__start__",
                         input = userPrompt,
                         output = userPrompt,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionStartEvent(
+                    NodeExecutionStartingEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "__finish__",
                         input = userPrompt,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentNodeExecutionEndEvent(
+                    NodeExecutionCompletedEvent(
                         runId = clientEventsCollector.runId,
                         nodeName = "__finish__",
                         input = userPrompt,
                         output = userPrompt,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentStrategyFinishedEvent(
+                    StrategyCompletedEvent(
                         runId = clientEventsCollector.runId,
                         strategyName = strategyName,
                         result = userPrompt,
                         timestamp = testClock.now().toEpochMilliseconds()
                     ),
-                    AIAgentFinishedEvent(
+                    AgentCompletedEvent(
                         agentId = agentId,
                         runId = clientEventsCollector.runId,
                         result = userPrompt,

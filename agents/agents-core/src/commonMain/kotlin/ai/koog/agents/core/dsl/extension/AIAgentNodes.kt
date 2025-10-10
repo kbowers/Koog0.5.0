@@ -9,9 +9,7 @@ import ai.koog.agents.core.environment.SafeTool
 import ai.koog.agents.core.environment.executeTool
 import ai.koog.agents.core.environment.result
 import ai.koog.agents.core.tools.Tool
-import ai.koog.agents.core.tools.ToolArgs
 import ai.koog.agents.core.tools.ToolDescriptor
-import ai.koog.agents.core.tools.ToolResult
 import ai.koog.prompt.dsl.ModerationResult
 import ai.koog.prompt.dsl.PromptBuilder
 import ai.koog.prompt.dsl.prompt
@@ -475,7 +473,7 @@ public fun AIAgentSubgraphBuilderBase<*, *>.nodeLLMSendMultipleToolResults(
  * @param doUpdatePrompt Specifies whether to add tool call details to the prompt.
  */
 @AIAgentBuilderDslMarker
-public inline fun <reified ToolArg : ToolArgs, reified TResult : ToolResult> AIAgentSubgraphBuilderBase<*, *>.nodeExecuteSingleTool(
+public inline fun <reified ToolArg, reified TResult> AIAgentSubgraphBuilderBase<*, *>.nodeExecuteSingleTool(
     name: String? = null,
     tool: Tool<ToolArg, TResult>,
     doUpdatePrompt: Boolean = true
@@ -507,5 +505,28 @@ public inline fun <reified ToolArg : ToolArgs, reified TResult : ToolResult> AIA
             }
 
             toolResult
+        }
+    }
+
+/**
+ * Creates a node that sets up a structured output for an AI agent subgraph.
+ *
+ * The method defines a new node with a configurable structured output schema
+ * that will be applied during the AI agent's message processing. The schema
+ * is determined by the given configuration.
+ *
+ * @param name An optional name for the node. If null, a default name will be assigned.
+ * @param config The configuration that defines the structured output format and schema.
+ * @return An instance of [AIAgentNodeDelegate] representing the constructed node.
+ */
+@AIAgentBuilderDslMarker
+public inline fun <reified TInput, T> AIAgentSubgraphBuilderBase<*, *>.nodeSetStructuredOutput(
+    name: String? = null,
+    config: StructuredOutputConfig<T>
+): AIAgentNodeDelegate<TInput, TInput> =
+    node(name) { message ->
+        llm.writeSession {
+            prompt = config.updatePrompt(model, prompt)
+            message
         }
     }

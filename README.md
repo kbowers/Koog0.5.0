@@ -9,6 +9,12 @@
 [![docs](https://img.shields.io/badge/documentation-blue)](https://docs.koog.ai)
 [![Slack channel](https://img.shields.io/badge/chat-slack-green.svg?logo=slack)](https://kotlinlang.slack.com/messages/koog-agentic-framework/)
 
+Build status:
+
+[![Checks](https://github.com/JetBrains/koog/actions/workflows/checks.yml/badge.svg?branch=develop)](https://github.com/JetBrains/koog/actions/workflows/checks.yml?query=branch%3Adevelop)
+[![Heavy Tests](https://github.com/JetBrains/koog/actions/workflows/heavy-tests.yml/badge.svg?branch=develop)](https://github.com/JetBrains/koog/actions/workflows/heavy-tests.yml?query=branch%3Adevelop)
+[![Ollama Tests](https://github.com/JetBrains/koog/actions/workflows/ollama-tests.yml/badge.svg?branch=develop)](https://github.com/JetBrains/koog/actions/workflows/ollama-tests.yml?query=branch%3Adevelop)
+
 ## Overview
 
 Koog is a Kotlin-based framework designed to build and run AI agents entirely in idiomatic Kotlin. It lets you create agents that can interact with tools, handle complex workflows, and communicate with users.
@@ -70,9 +76,10 @@ fun main() = runBlocking {
 
 Currently, the framework supports the JVM, JS, WasmJS and iOS targets.
 
-On JVM, JDK 17 or higher is required to use the framework.
+### Requirements
 
-Please check the [libs.versions.toml](gradle/libs.versions.toml) to know more about the Koog dependencies.
+- JDK 17 or higher is required to use the framework on JVM.
+- kotlinx-coroutines 1.10.2 and kotlinx-serialization 1.8.1 versions should be set explicitly in existing projects. Please check the [libs.versions.toml](gradle/libs.versions.toml) to know more about the Koog dependencies.
 
 ### Gradle (Kotlin DSL)
 
@@ -80,7 +87,7 @@ Please check the [libs.versions.toml](gradle/libs.versions.toml) to know more ab
 
     ```
     dependencies {
-        implementation("ai.koog:koog-agents:0.4.1")
+        implementation("ai.koog:koog-agents:0.5.0")
     }
     ```
 2. Make sure that you have `mavenCentral()` in the list of repositories.
@@ -90,7 +97,7 @@ Please check the [libs.versions.toml](gradle/libs.versions.toml) to know more ab
 
     ```
     dependencies {
-        implementation 'ai.koog:koog-agents:0.4.1'
+        implementation 'ai.koog:koog-agents:0.5.0'
     }
     ```
 2. Make sure that you have `mavenCentral()` in the list of repositories.
@@ -102,7 +109,7 @@ Please check the [libs.versions.toml](gradle/libs.versions.toml) to know more ab
     <dependency>
         <groupId>ai.koog</groupId>
         <artifactId>koog-agents-jvm</artifactId>
-        <version>0.4.1</version>
+        <version>0.5.0</version>
     </dependency>
     ```
 2. Make sure that you have `mavenCentral` in the list of repositories.

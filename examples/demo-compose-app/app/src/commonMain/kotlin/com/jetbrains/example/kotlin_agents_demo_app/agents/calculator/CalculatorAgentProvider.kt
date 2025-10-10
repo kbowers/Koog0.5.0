@@ -75,7 +75,7 @@ internal class CalculatorAgentProvider : AgentProvider {
             edge(
                 nodeExecuteToolMultiple forwardTo nodeFinish
                     onCondition { it.singleOrNull()?.tool == ExitTool.name }
-                    transformed { it.single().result!!.toStringDefault() }
+                    transformed { it.single().result!!.toString() }
             )
 
             edge(
@@ -131,11 +131,11 @@ internal class CalculatorAgentProvider : AgentProvider {
                     onToolCallEvent("Tool ${ctx.tool.name}, args ${ctx.toolArgs}")
                 }
 
-                onAgentRunError { ctx ->
+                onAgentExecutionFailed { ctx ->
                     onErrorEvent("${ctx.throwable.message}")
                 }
 
-                onAgentFinished { ctx ->
+                onAgentCompleted { ctx ->
                     // Skip finish event handling
                 }
             }
