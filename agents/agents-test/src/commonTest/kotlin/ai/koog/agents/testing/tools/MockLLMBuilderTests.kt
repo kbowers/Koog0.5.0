@@ -5,11 +5,16 @@ import ai.koog.agents.core.tools.ToolRegistry
 import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.llm.OllamaModels
 import ai.koog.prompt.message.Message
+import ai.koog.prompt.streaming.emitAppend
+import ai.koog.prompt.streaming.emitEnd
+import ai.koog.prompt.streaming.streamFrameFlow
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.serializer
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -118,6 +123,27 @@ class MockLLMBuilderTests {
 
         val response2 = mockExecutor.execute(prompt2, OllamaModels.Meta.LLAMA_3_2).single()
         assertEquals("Default response", response2.content)
+    }
+
+    @Test
+    fun testStreamMocking() = runTest {
+        val prompt = prompt("test-stream") {
+            user("hello")
+        }
+        val expectedStream = streamFrameFlow {
+            emitAppend("hi")
+            emitAppend(", ho")
+            emitAppend("w are you?")
+            emitEnd()
+        }
+        val mockExecutor = getMockExecutor {
+            mockLLMStream(expectedStream) onRequestEquals "hello"
+        }
+        val actualStream = mockExecutor.executeStreaming(prompt, OllamaModels.Meta.LLAMA_3_2)
+        assertContentEquals(
+            expected = expectedStream.toList(),
+            actual = actualStream.toList()
+        )
     }
 
     @Test

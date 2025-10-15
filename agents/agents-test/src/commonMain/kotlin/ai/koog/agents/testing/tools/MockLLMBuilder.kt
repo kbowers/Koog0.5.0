@@ -7,7 +7,10 @@ import ai.koog.prompt.dsl.ModerationResult
 import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.ResponseMetaInfo
+import ai.koog.prompt.streaming.StreamFrame
+import ai.koog.prompt.streaming.streamFrameFlowOf
 import ai.koog.prompt.tokenizer.Tokenizer
+import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.Clock
 import kotlin.jvm.JvmName
 
@@ -107,6 +110,10 @@ public class MockLLMBuilder(private val clock: Clock, private val tokenizer: Tok
         isHarmful = false,
         categories = emptyMap()
     )
+
+    private val streamPartialMatches = mutableMapOf<String, Flow<StreamFrame>>()
+    private val streamExactMatches = mutableMapOf<String, Flow<StreamFrame>>()
+    private var defaultStreamResponse: Flow<StreamFrame> = streamFrameFlowOf()
 
     /**
      * Determines whether the last message handled in a sequence should focus specifically on
@@ -371,12 +378,12 @@ public class MockLLMBuilder(private val clock: Clock, private val tokenizer: Tok
      * @param args The arguments to pass to the tool
      * @return A [ToolCallReceiver] for further configuration
      */
-    public fun <Args> mockLLMToolCall(
+    public inline fun <reified Args> mockLLMToolCall(
         tool: Tool<Args, *>,
         args: Args,
         toolCallId: String? = null
     ): ToolCallReceiver<Args> =
-        ToolCallReceiver(tool, args, toolCallId, this)
+        ToolCallReceiver(tool, args, toolCallId)
 
     /**
      * Creates a mock for a list of LLM tool calls.
@@ -391,7 +398,7 @@ public class MockLLMBuilder(private val clock: Clock, private val tokenizer: Tok
     public fun <Args> mockLLMToolCall(
         toolCalls: List<Pair<Tool<Args, *>, Args>>
     ): MultiToolCallReceiver<Args> =
-        MultiToolCallReceiver(toolCalls, this)
+        MultiToolCallReceiver(toolCalls)
 
     /**
      * Creates a mock response with a combination of tool calls and predefined string responses.
@@ -408,7 +415,7 @@ public class MockLLMBuilder(private val clock: Clock, private val tokenizer: Tok
         toolCalls: List<Pair<Tool<Args, *>, Args>>,
         responses: List<String>
     ): MixedResultsReceiver<Args> =
-        MixedResultsReceiver(toolCalls, responses, this)
+        MixedResultsReceiver(toolCalls, responses)
 
     /**
      * Creates a mock for a tool.
@@ -426,37 +433,65 @@ public class MockLLMBuilder(private val clock: Clock, private val tokenizer: Tok
     }
 
     /**
-     * Configures the LLM to respond with this string when the user request contains the specified pattern.
+     * Configures the LLM to respond with the [receiver][R] when the user request contains the specified pattern.
      *
      * @param pattern The substring to look for in the user request
-     * @return The MockLLMBuilder instance for method chaining
+     * @return The receiver for method chaining
      */
-    public infix fun String.onUserRequestContains(pattern: String): MockLLMBuilder {
-        assistantPartialMatches[pattern] = listOf(this)
-        return this@MockLLMBuilder
+    public infix fun <R : MockReceiver.ByLLMClient> R.onRequestContains(pattern: String): R {
+        when (val receiver = this) {
+            is LLMResponseReceiver -> assistantPartialMatches[pattern] = listOf(receiver.response)
+            is LLMStreamReceiver -> streamPartialMatches[pattern] = receiver.stream
+            is ToolCallReceiver<*> -> receiver.addOnRequestContains(this@MockLLMBuilder, pattern)
+            is MixedResultsReceiver<*> -> receiver.addOnRequestContains(this@MockLLMBuilder, pattern)
+            is MultiToolCallReceiver<*> -> receiver.addOnRequestContains(this@MockLLMBuilder, pattern)
+        }
+        return this
     }
 
     /**
-     * Configures the LLM to respond with this string when the user request exactly matches the specified pattern.
+     * Configures the LLM to respond with the [receiver][R] when the user request exactly matches the specified pattern.
      *
      * @param pattern The exact string to match in the user request
-     * @return The MockLLMBuilder instance for method chaining
+     * @return The receiver for method chaining
      */
-    public infix fun String.onUserRequestEquals(pattern: String): MockLLMBuilder {
-        assistantExactMatches[pattern] = listOf(this)
-        return this@MockLLMBuilder
+    public infix fun <R : MockReceiver.ByLLMClient> R.onRequestEquals(pattern: String): R {
+        when (val receiver = this) {
+            is LLMResponseReceiver -> assistantExactMatches[pattern] = listOf(receiver.response)
+            is LLMStreamReceiver -> streamExactMatches[pattern] = receiver.stream
+            is ToolCallReceiver<*> -> receiver.addOnRequestExact(this@MockLLMBuilder, pattern)
+            is MixedResultsReceiver<*> -> receiver.addOnRequestEquals(this@MockLLMBuilder, pattern)
+            is MultiToolCallReceiver<*> -> receiver.addOnRequestEquals(this@MockLLMBuilder, pattern)
+        }
+        return this
     }
 
     /**
-     * Configures the LLM to respond with this string when the user request satisfies the specified condition.
+     * Configures the LLM to respond with the [receiver][LLMResponseReceiver] when the user request satisfies the specified condition.
      *
      * @param condition A function that evaluates the user request and returns true if it matches
-     * @return The MockLLMBuilder instance for method chaining
+     * @return The receiver for method chaining
      */
-    public infix fun String.onCondition(condition: (String) -> Boolean): MockLLMBuilder {
-        conditionalResponses[condition] = this
-        return this@MockLLMBuilder
+    public infix fun LLMResponseReceiver.onCondition(condition: (String) -> Boolean): LLMResponseReceiver {
+        conditionalResponses[condition] = response
+        return this
     }
+
+    /**
+     * Sets the default response associated with the [receiver][LLMResponseReceiver].
+     *
+     * @return The receiver for method chaining
+     */
+    public val LLMResponseReceiver.asDefaultResponse: LLMResponseReceiver
+        get() = apply { defaultResponse = response }
+
+    /**
+     * Sets the default response associated with the [receiver][LLMStreamReceiver].
+     *
+     * @return The receiver for method chaining
+     */
+    public val LLMStreamReceiver.asDefaultResponse: LLMStreamReceiver
+        get() = apply { defaultStreamResponse = stream }
 
     /**
      * Receiver class for configuring tool call responses from the LLM.
@@ -467,50 +502,18 @@ public class MockLLMBuilder(private val clock: Clock, private val tokenizer: Tok
      * @param Args The type of arguments the tool accepts
      * @property tool The tool to be called
      * @property args The arguments to pass to the tool
-     * @property builder The parent MockLLMBuilder instance
      */
     public class ToolCallReceiver<Args>(
         private val tool: Tool<Args, *>,
         private val args: Args,
-        private val toolCallId: String?,
-        private val builder: MockLLMBuilder
-    ) {
-        /**
-         * Configures the LLM to respond with a tool call when the user request exactly matches the specified pattern.
-         *
-         * @param pattern The exact string to match in the user request
-         * @return The [pattern] string for method chaining
-         */
-        public infix fun onRequestEquals(pattern: String): String {
-            // Using the llmAnswer directly as the response, which should contain the tool call JSON
+        private val toolCallId: String?
+    ) : MockReceiver.ByLLMClient {
+
+        internal fun addOnRequestExact(builder: MockLLMBuilder, pattern: String) =
             builder.addLLMAnswerExactPattern(pattern, tool = tool, args = args, toolCallId = toolCallId)
 
-            // Return the llmAnswer as is, which should be a valid tool call JSON
-            return pattern
-        }
-
-        /**
-         * Configures the system to partially match user requests containing the specified pattern.
-         * If the pattern is found within a user request, the associated tool call response will be triggered.
-         *
-         * @param pattern The substring pattern to match within user requests.
-         * @return The [pattern] string for method chaining
-         */
-        public infix fun onRequestContains(pattern: String): String {
+        internal fun addOnRequestContains(builder: MockLLMBuilder, pattern: String) =
             builder.addLLMAnswerPartialPattern(pattern, tool, args)
-
-            return pattern
-        }
-
-        /**
-         * Configures the LLM to respond with a tool call based on a custom condition.
-         *
-         * @param condition A predicate function that takes a string input and returns a Boolean.
-         * The condition determines whether the associated tool call should be triggered.
-         */
-        public infix fun onCondition(condition: (String) -> Boolean) {
-            builder.addLLMAnswerConditionalMatches(condition, tool, args)
-        }
     }
 
     /**
@@ -520,39 +523,17 @@ public class MockLLMBuilder(private val clock: Clock, private val tokenizer: Tok
      * @param Args The type of tool arguments.
      * @property toolCalls A list of tool-arguments pairs representing mocked tool calls and their configurations.
      * @property responses A list of response strings to be used when handling tool call results.
-     * @property builder An instance of [MockLLMBuilder] used to configure and mock behaviors.
      */
     public class MixedResultsReceiver<Args>(
         private val toolCalls: List<Pair<Tool<Args, *>, Args>>,
-        private val responses: List<String>,
-        private val builder: MockLLMBuilder
-    ) {
-        /**
-         * Configures the LLM to respond with a tool call when the user request exactly matches the specified pattern.
-         *
-         * @param pattern The exact string to match in the user request
-         * @return The [pattern] string for method chaining
-         */
-        public infix fun onRequestEquals(pattern: String): String {
-            // Using the llmAnswer directly as the response, which should contain the tool call JSON
+        private val responses: List<String>
+    ) : MockReceiver.ByLLMClient {
+
+        internal fun addOnRequestEquals(builder: MockLLMBuilder, pattern: String) =
             builder.addLLMAnswerExactPattern(pattern, toolCalls, responses)
 
-            // Return the llmAnswer as is, which should be a valid tool call JSON
-            return pattern
-        }
-
-        /**
-         * Configures the system to partially match user requests containing the specified pattern.
-         * If the pattern is found within a user request, the associated tool call response will be triggered.
-         *
-         * @param pattern The substring pattern to match within user requests.
-         * @return The [pattern] string for method chaining
-         */
-        public infix fun onRequestContains(pattern: String): String {
+        internal fun addOnRequestContains(builder: MockLLMBuilder, pattern: String) =
             builder.addLLMAnswerPartialPattern(pattern, toolCalls, responses)
-
-            return pattern
-        }
     }
 
     /**
@@ -561,35 +542,14 @@ public class MockLLMBuilder(private val clock: Clock, private val tokenizer: Tok
      * with tool calls when it receives specific inputs.
      */
     public class MultiToolCallReceiver<Args>(
-        private val toolCalls: List<Pair<Tool<Args, *>, Args>>,
-        private val builder: MockLLMBuilder
-    ) {
-        /**
-         * Configures the LLM to respond with a tool call when the user request exactly matches the specified pattern.
-         *
-         * @param pattern The exact string to match in the user request
-         * @return The [pattern] string for method chaining
-         */
-        public infix fun onRequestEquals(pattern: String): String {
-            // Using the llmAnswer directly as the response, which should contain the tool call JSON
+        private val toolCalls: List<Pair<Tool<Args, *>, Args>>
+    ) : MockReceiver.ByLLMClient {
+
+        internal fun addOnRequestEquals(builder: MockLLMBuilder, pattern: String) =
             builder.addLLMAnswerExactPattern(pattern, toolCalls)
 
-            // Return the llmAnswer as is, which should be a valid tool call JSON
-            return pattern
-        }
-
-        /**
-         * Configures the system to partially match user requests containing the specified pattern.
-         * If the pattern is found within a user request, the associated tool call response will be triggered.
-         *
-         * @param pattern The substring pattern to match within user requests.
-         * @return The [pattern] string for method chaining
-         */
-        public infix fun onRequestContains(pattern: String): String {
+        internal fun addOnRequestContains(builder: MockLLMBuilder, pattern: String) =
             builder.addLLMAnswerPartialPattern(pattern, toolCalls)
-
-            return pattern
-        }
     }
 
     /**
@@ -606,7 +566,8 @@ public class MockLLMBuilder(private val clock: Clock, private val tokenizer: Tok
     public class MockToolReceiver<Args, Result>(
         internal val tool: Tool<Args, Result>,
         internal val builder: MockLLMBuilder
-    ) {
+    ) : MockReceiver {
+
         /**
          * Builder class for configuring conditional tool responses.
          *
@@ -801,10 +762,18 @@ public class MockLLMBuilder(private val clock: Clock, private val tokenizer: Tok
             defaultResponse = defaultModerationResponse
         )
 
+        val streamResponseMatcher = ResponseMatcher(
+            partialMatches = streamPartialMatches,
+            exactMatches = streamExactMatches,
+            conditional = null, // TODO: support later once required
+            defaultResponse = defaultStreamResponse
+        )
+
         return MockLLMExecutor(
             handleLastAssistantMessage,
             responseMatcher = responseMatcher,
             moderationResponseMatcher = moderationResponseMatcher,
+            streamResponseMatcher = streamResponseMatcher,
             toolRegistry = toolRegistry,
             toolActions = toolActions,
             clock = clock,
@@ -820,7 +789,7 @@ public class MockLLMBuilder(private val clock: Clock, private val tokenizer: Tok
  * when it receives specific inputs.
  *
  * @param response The text response to return
- * @return A [DefaultResponseReceiver] for further configuration
+ * @return A [LLMResponseReceiver] for further configuration
  *
  * Example usage:
  * ```kotlin
@@ -831,7 +800,33 @@ public class MockLLMBuilder(private val clock: Clock, private val tokenizer: Tok
  * mockLLMAnswer("I don't know how to answer that.").asDefaultResponse
  * ```
  */
-public fun mockLLMAnswer(response: String): DefaultResponseReceiver = DefaultResponseReceiver(response)
+public fun mockLLMAnswer(response: String): LLMResponseReceiver = LLMResponseReceiver(response)
+
+/**
+ * Mocks a stream of responses from an LLM, allowing for controlled testing of streaming behavior.
+ *
+ * @param stream A flow of StreamFrame objects that represent the streaming response from the LLM.
+ * @return A [LLMStreamReceiver] that can be used to configure and manage the mocked LLM stream.
+ */
+public fun mockLLMStream(stream: Flow<StreamFrame>): LLMStreamReceiver =
+    LLMStreamReceiver(stream)
+
+/**
+ * Represents a receiver for configuring mocked behavior.
+ */
+public sealed interface MockReceiver {
+
+    /**
+     * Receiver class for configuring how the LLM should respond.
+     */
+    public sealed interface ByLLMClient : MockReceiver
+}
+
+/**
+ * Receiver class for configuring stream responses from the LLM.
+ */
+public class LLMStreamReceiver(public val stream: Flow<StreamFrame>) :
+    MockReceiver.ByLLMClient
 
 /**
  * Receiver class for configuring text responses from the LLM.
@@ -841,108 +836,7 @@ public fun mockLLMAnswer(response: String): DefaultResponseReceiver = DefaultRes
  *
  * @property response The text response to return
  */
-public class DefaultResponseReceiver(public val response: String) {
-    /**
-     * Companion object for the DefaultResponseReceiver class.
-     * Stores and manages the configured responses.
-     */
-    internal companion object {
-        private var defaultResponse: String? = null
-        private val partialMatches = mutableMapOf<String, String>()
-        private val exactMatches = mutableMapOf<String, String>()
-        private val conditionalMatches = mutableMapOf<(String) -> Boolean, String>()
-
-        /**
-         * Gets the configured default response.
-         *
-         * @return The default response, or null if none is configured
-         */
-        fun getDefaultResponse(): String? {
-            return defaultResponse
-        }
-
-        /**
-         * Gets the configured partial matches.
-         *
-         * @return A map of patterns to responses
-         */
-        fun getPartialMatches(): Map<String, String> {
-            return partialMatches
-        }
-
-        /**
-         * Gets the configured exact matches.
-         *
-         * @return A map of patterns to responses
-         */
-        fun getExactMatches(): Map<String, String> {
-            return exactMatches
-        }
-
-        /**
-         * Gets the configured conditional matches.
-         *
-         * @return A map of conditions to responses
-         */
-        fun getConditionalMatches(): Map<(String) -> Boolean, String> {
-            return conditionalMatches
-        }
-
-        /**
-         * Clears all configured matches and the default response.
-         */
-        fun clearMatches() {
-            partialMatches.clear()
-            exactMatches.clear()
-            conditionalMatches.clear()
-            defaultResponse = null
-        }
-    }
-
-    /**
-     * Sets this response as the default response to be returned when no other response matches.
-     *
-     * @return The response string for method chaining
-     */
-    public val asDefaultResponse: String
-        get() {
-            defaultResponse = response
-            return response
-        }
-
-    /**
-     * Configures the LLM to respond with this string when the user request contains the specified pattern.
-     *
-     * @param pattern The substring to look for in the user request
-     * @return The response string for method chaining
-     */
-    public infix fun onRequestContains(pattern: String): String {
-        partialMatches[pattern] = response
-        return response
-    }
-
-    /**
-     * Configures the LLM to respond with this string when the user request exactly matches the specified pattern.
-     *
-     * @param pattern The exact string to match in the user request
-     * @return The response string for method chaining
-     */
-    public infix fun onRequestEquals(pattern: String): String {
-        exactMatches[pattern] = response
-        return response
-    }
-
-    /**
-     * Configures the LLM to respond with this string when the user request satisfies the specified condition.
-     *
-     * @param condition A function that evaluates the user request and returns true if it matches
-     * @return The response string for method chaining
-     */
-    public infix fun onCondition(condition: (String) -> Boolean): String {
-        conditionalMatches[condition] = response
-        return response
-    }
-}
+public class LLMResponseReceiver(public val response: String) : MockReceiver.ByLLMClient
 
 /**
  * Creates a mock LLM executor for testing.
@@ -983,9 +877,6 @@ public fun getMockExecutor(
     handleLastAssistantMessage: Boolean = false,
     init: MockLLMBuilder.() -> Unit
 ): PromptExecutor {
-    // Clear previous matches
-    DefaultResponseReceiver.clearMatches()
-
     // Call MockLLMBuilder and apply toolRegistry, eventHandler and set currentBuilder to this (to add mocked tool calls)
     val builder = MockLLMBuilder(clock, tokenizer).apply {
         this.handleLastAssistantMessage = handleLastAssistantMessage
@@ -994,24 +885,5 @@ public fun getMockExecutor(
         init()
         MockLLMBuilder.currentBuilder = null
     }
-
-    // Apply stored responses from DefaultResponseReceiver
-    DefaultResponseReceiver.getDefaultResponse()?.let { builder.setDefaultResponse(it) }
-
-    // Add partial matches from DefaultResponseReceiver
-    DefaultResponseReceiver.getPartialMatches().forEach { (pattern, response) ->
-        builder.apply { response.onUserRequestContains(pattern) }
-    }
-
-    // Add exact matches from DefaultResponseReceiver
-    DefaultResponseReceiver.getExactMatches().forEach { (pattern, response) ->
-        builder.apply { response.onUserRequestEquals(pattern) }
-    }
-
-    // Add conditional matches from DefaultResponseReceiver
-    DefaultResponseReceiver.getConditionalMatches().forEach { (condition, response) ->
-        builder.apply { response.onCondition(condition) }
-    }
-
     return builder.build()
 }
