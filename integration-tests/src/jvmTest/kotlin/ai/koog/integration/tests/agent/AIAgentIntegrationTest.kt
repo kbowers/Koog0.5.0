@@ -178,6 +178,7 @@ class AIAgentIntegrationTest {
                 readAwsSecretAccessKeyFromEnv(),
                 readAwsSessionTokenFromEnv()
             )
+
             is LLMProvider.OpenAI -> simpleOpenAIExecutor(readTestOpenAIKeyFromEnv())
             is LLMProvider.OpenRouter -> simpleOpenRouterExecutor(readTestOpenRouterKeyFromEnv())
 
@@ -197,13 +198,13 @@ class AIAgentIntegrationTest {
                     id = "multiple-tool-calls-agent",
                     params = LLMParams(
                         temperature = 1.0,
-                        toolChoice = ToolChoice.Required,
+                        toolChoice = ToolChoice.Auto,
                     )
                 ) {
                     system("You are a helpful assistant.")
                 },
                 model = model,
-                maxAgentIterations = 30,
+                maxAgentIterations = 10,
             ),
             toolRegistry = toolRegistry,
             installFeatures = { install(EventHandler.Feature, eventHandlerConfig) },
@@ -589,7 +590,7 @@ class AIAgentIntegrationTest {
     }
 
     @ParameterizedTest
-    @MethodSource(/*"openAIModels", "anthropicModels", "googleModels", */"bedrockModels"/*, "openRouterModels"*/)
+    @MethodSource("openAIModels", "anthropicModels", "googleModels", "bedrockModels", "openRouterModels")
     fun integration_AIAgentSingleRunNoParallelToolsTest(model: LLModel) = runTest(timeout = 300.seconds) {
         Models.assumeAvailable(model.provider)
         assumeTrue(model.capabilities.contains(LLMCapability.Tools), "Model $model does not support tools")
