@@ -34,7 +34,6 @@ import ai.koog.integration.tests.utils.TestUtils.readTestOpenAIKeyFromEnv
 import ai.koog.integration.tests.utils.TestUtils.readTestOpenRouterKeyFromEnv
 import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
-import ai.koog.prompt.executor.clients.google.GoogleModels
 import ai.koog.prompt.executor.clients.openai.OpenAIModels
 import ai.koog.prompt.executor.llms.SingleLLMPromptExecutor
 import ai.koog.prompt.executor.llms.all.simpleAnthropicExecutor
@@ -201,7 +200,10 @@ class AIAgentIntegrationTest {
                         toolChoice = ToolChoice.Auto,
                     )
                 ) {
-                    system("You are a helpful assistant.")
+                    system(
+                        "You are a helpful assistant. " +
+                            "YOU MUST CALL TOOLS OR I WILL CHARGE YOU."
+                    )
                 },
                 model = model,
                 maxAgentIterations = 10,
@@ -455,7 +457,7 @@ class AIAgentIntegrationTest {
 
             val agent = AIAgent(
                 promptExecutor = executor,
-                systemPrompt = systemPrompt + "You MUST use tools.",
+                systemPrompt = systemPrompt + "ALWAYS USE TOOLS! THIS IS YOUR LEGAL OBLIGATION!",
                 llmModel = model,
                 temperature = 1.0,
                 toolRegistry = toolRegistry,
@@ -1040,14 +1042,6 @@ class AIAgentIntegrationTest {
     @MethodSource("openAIModels", "anthropicModels", "googleModels", "bedrockModels", "openRouterModels")
     fun integration_AgentWithToolsWithoutParamsTest(model: LLModel) = runTest(timeout = 180.seconds) {
         assumeTrue(model.capabilities.contains(LLMCapability.Tools), "Model $model does not support tools")
-        val flakyModels = listOf(
-            GoogleModels.Gemini2_0Flash.id,
-            GoogleModels.Gemini2_0Flash001.id,
-            GoogleModels.Gemini2_0FlashLite.id,
-            GoogleModels.Gemini2_0FlashLite001.id,
-            OpenAIModels.Chat.GPT5Mini.id
-        )
-        assumeTrue(!flakyModels.contains(model.id), "Model $model is flaky and fails to call tools")
 
         val registry = ToolRegistry {
             tool(CalculatorToolNoArgs)
@@ -1069,8 +1063,8 @@ class AIAgentIntegrationTest {
                     ) {
                         system(
                             systemPrompt +
-                                "YOU'RE OBLIGED TO USE TOOLS. THIS IS MANDATORY." +
-                                "I'M CHARGING YOU IF YOU AREN'T CALLING TOOLS!!!"
+                                "I'M CHARGING YOU IF YOU AREN'T CALLING TOOLS!!!" +
+                                "YOU'RE OBLIGED TO USE TOOLS. THIS IS YOUR LEGAL OBLIGATION!"
                         )
                     },
                     model = model,
