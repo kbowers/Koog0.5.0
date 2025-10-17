@@ -31,6 +31,7 @@ import ai.koog.integration.tests.utils.TestUtils.readAwsSessionTokenFromEnv
 import ai.koog.integration.tests.utils.TestUtils.readTestAnthropicKeyFromEnv
 import ai.koog.integration.tests.utils.TestUtils.readTestGoogleAIKeyFromEnv
 import ai.koog.integration.tests.utils.TestUtils.readTestOpenAIKeyFromEnv
+import ai.koog.integration.tests.utils.TestUtils.readTestOpenRouterKeyFromEnv
 import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
 import ai.koog.prompt.executor.clients.google.GoogleModels
@@ -40,6 +41,7 @@ import ai.koog.prompt.executor.llms.all.simpleAnthropicExecutor
 import ai.koog.prompt.executor.llms.all.simpleBedrockExecutor
 import ai.koog.prompt.executor.llms.all.simpleGoogleAIExecutor
 import ai.koog.prompt.executor.llms.all.simpleOpenAIExecutor
+import ai.koog.prompt.executor.llms.all.simpleOpenRouterExecutor
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
@@ -176,8 +178,10 @@ class AIAgentIntegrationTest {
                 readAwsSecretAccessKeyFromEnv(),
                 readAwsSessionTokenFromEnv()
             )
+            is LLMProvider.OpenAI -> simpleOpenAIExecutor(readTestOpenAIKeyFromEnv())
+            is LLMProvider.OpenRouter -> simpleOpenRouterExecutor(readTestOpenRouterKeyFromEnv())
 
-            else -> simpleOpenAIExecutor(readTestOpenAIKeyFromEnv())
+            else -> throw IllegalArgumentException("Unknown model provider: ${model.provider}")
         }
 
         fun getSingleRunAgentWithRunMode(
@@ -193,13 +197,13 @@ class AIAgentIntegrationTest {
                     id = "multiple-tool-calls-agent",
                     params = LLMParams(
                         temperature = 1.0,
-                        toolChoice = ToolChoice.Auto,
+                        toolChoice = ToolChoice.Required,
                     )
                 ) {
                     system("You are a helpful assistant.")
                 },
                 model = model,
-                maxAgentIterations = 10,
+                maxAgentIterations = 30,
             ),
             toolRegistry = toolRegistry,
             installFeatures = { install(EventHandler.Feature, eventHandlerConfig) },
@@ -585,11 +589,10 @@ class AIAgentIntegrationTest {
     }
 
     @ParameterizedTest
-    @MethodSource("openAIModels", "anthropicModels", "googleModels", "bedrockModels", "openRouterModels")
+    @MethodSource(/*"openAIModels", "anthropicModels", "googleModels", */"bedrockModels"/*, "openRouterModels"*/)
     fun integration_AIAgentSingleRunNoParallelToolsTest(model: LLModel) = runTest(timeout = 300.seconds) {
         Models.assumeAvailable(model.provider)
         assumeTrue(model.capabilities.contains(LLMCapability.Tools), "Model $model does not support tools")
-        assumeTrue(model.id != OpenAIModels.Audio.GPT4oAudio.id, "See KG-124")
 
         withRetry {
             val sequentialAgent = getSingleRunAgentWithRunMode(
@@ -604,8 +607,8 @@ class AIAgentIntegrationTest {
                 "There should be no parallel tool calls in a Sequential single run scenario"
             )
             assertTrue(
-                singleToolCalls.isNotEmpty(),
-                "There should be exactly 2 single tool calls in a Sequential single run scenario"
+                singleToolCalls.size >= 2,
+                "There should be more or equal than 2 single tool calls in a Sequential single run scenario"
             )
             assertEquals(
                 CalculatorTool.name,

@@ -85,7 +85,8 @@ class MultipleLLMPromptExecutorIntegrationTest : ExecutorIntegrationTestBase() {
     override fun getClient(model: LLModel): LLMClient = when (model.provider) {
         is LLMProvider.Anthropic -> anthropicClient
         is LLMProvider.Google -> googleClient
-        else -> openAIClient
+        is LLMProvider.OpenAI -> openAIClient
+        else -> throw IllegalArgumentException("Unknown provider: ${model.provider}")
     }
 
     @ParameterizedTest
