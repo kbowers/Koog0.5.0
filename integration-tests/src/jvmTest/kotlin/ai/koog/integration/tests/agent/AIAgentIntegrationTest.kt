@@ -31,15 +31,16 @@ import ai.koog.integration.tests.utils.TestUtils.readAwsSessionTokenFromEnv
 import ai.koog.integration.tests.utils.TestUtils.readTestAnthropicKeyFromEnv
 import ai.koog.integration.tests.utils.TestUtils.readTestGoogleAIKeyFromEnv
 import ai.koog.integration.tests.utils.TestUtils.readTestOpenAIKeyFromEnv
+import ai.koog.integration.tests.utils.TestUtils.readTestOpenRouterKeyFromEnv
 import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
-import ai.koog.prompt.executor.clients.google.GoogleModels
 import ai.koog.prompt.executor.clients.openai.OpenAIModels
 import ai.koog.prompt.executor.llms.SingleLLMPromptExecutor
 import ai.koog.prompt.executor.llms.all.simpleAnthropicExecutor
 import ai.koog.prompt.executor.llms.all.simpleBedrockExecutor
 import ai.koog.prompt.executor.llms.all.simpleGoogleAIExecutor
 import ai.koog.prompt.executor.llms.all.simpleOpenAIExecutor
+import ai.koog.prompt.executor.llms.all.simpleOpenRouterExecutor
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
@@ -177,7 +178,10 @@ class AIAgentIntegrationTest {
                 readAwsSessionTokenFromEnv()
             )
 
-            else -> simpleOpenAIExecutor(readTestOpenAIKeyFromEnv())
+            is LLMProvider.OpenAI -> simpleOpenAIExecutor(readTestOpenAIKeyFromEnv())
+            is LLMProvider.OpenRouter -> simpleOpenRouterExecutor(readTestOpenRouterKeyFromEnv())
+
+            else -> throw IllegalArgumentException("Unknown model provider: ${model.provider}")
         }
 
         fun getSingleRunAgentWithRunMode(
@@ -196,7 +200,10 @@ class AIAgentIntegrationTest {
                         toolChoice = ToolChoice.Auto,
                     )
                 ) {
-                    system("You are a helpful assistant.")
+                    system(
+                        "You are a helpful assistant. " +
+                            "YOU MUST CALL TOOLS OR I WILL CHARGE YOU."
+                    )
                 },
                 model = model,
                 maxAgentIterations = 10,
@@ -450,7 +457,7 @@ class AIAgentIntegrationTest {
 
             val agent = AIAgent(
                 promptExecutor = executor,
-                systemPrompt = systemPrompt + "You MUST use tools.",
+                systemPrompt = systemPrompt + "ALWAYS USE TOOLS! THIS IS YOUR LEGAL OBLIGATION!",
                 llmModel = model,
                 temperature = 1.0,
                 toolRegistry = toolRegistry,
@@ -589,7 +596,6 @@ class AIAgentIntegrationTest {
     fun integration_AIAgentSingleRunNoParallelToolsTest(model: LLModel) = runTest(timeout = 300.seconds) {
         Models.assumeAvailable(model.provider)
         assumeTrue(model.capabilities.contains(LLMCapability.Tools), "Model $model does not support tools")
-        assumeTrue(model.id != OpenAIModels.Audio.GPT4oAudio.id, "See KG-124")
 
         withRetry {
             val sequentialAgent = getSingleRunAgentWithRunMode(
@@ -604,8 +610,8 @@ class AIAgentIntegrationTest {
                 "There should be no parallel tool calls in a Sequential single run scenario"
             )
             assertTrue(
-                singleToolCalls.isNotEmpty(),
-                "There should be exactly 2 single tool calls in a Sequential single run scenario"
+                singleToolCalls.size >= 2,
+                "There should be more or equal than 2 single tool calls in a Sequential single run scenario"
             )
             assertEquals(
                 CalculatorTool.name,
@@ -1036,14 +1042,6 @@ class AIAgentIntegrationTest {
     @MethodSource("openAIModels", "anthropicModels", "googleModels", "bedrockModels", "openRouterModels")
     fun integration_AgentWithToolsWithoutParamsTest(model: LLModel) = runTest(timeout = 180.seconds) {
         assumeTrue(model.capabilities.contains(LLMCapability.Tools), "Model $model does not support tools")
-        val flakyModels = listOf(
-            GoogleModels.Gemini2_0Flash.id,
-            GoogleModels.Gemini2_0Flash001.id,
-            GoogleModels.Gemini2_0FlashLite.id,
-            GoogleModels.Gemini2_0FlashLite001.id,
-            OpenAIModels.Chat.GPT5Mini.id
-        )
-        assumeTrue(!flakyModels.contains(model.id), "Model $model is flaky and fails to call tools")
 
         val registry = ToolRegistry {
             tool(CalculatorToolNoArgs)
@@ -1065,8 +1063,8 @@ class AIAgentIntegrationTest {
                     ) {
                         system(
                             systemPrompt +
-                                "YOU'RE OBLIGED TO USE TOOLS. THIS IS MANDATORY." +
-                                "I'M CHARGING YOU IF YOU AREN'T CALLING TOOLS!!!"
+                                "I'M CHARGING YOU IF YOU AREN'T CALLING TOOLS!!!" +
+                                "YOU'RE OBLIGED TO USE TOOLS. THIS IS YOUR LEGAL OBLIGATION!"
                         )
                     },
                     model = model,

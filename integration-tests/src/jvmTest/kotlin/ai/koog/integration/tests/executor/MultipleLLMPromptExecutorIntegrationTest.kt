@@ -85,7 +85,8 @@ class MultipleLLMPromptExecutorIntegrationTest : ExecutorIntegrationTestBase() {
     override fun getClient(model: LLModel): LLMClient = when (model.provider) {
         is LLMProvider.Anthropic -> anthropicClient
         is LLMProvider.Google -> googleClient
-        else -> openAIClient
+        is LLMProvider.OpenAI -> openAIClient
+        else -> throw IllegalArgumentException("Unknown provider: ${model.provider}")
     }
 
     @ParameterizedTest
@@ -162,6 +163,18 @@ class MultipleLLMPromptExecutorIntegrationTest : ExecutorIntegrationTestBase() {
     @MethodSource("allModels")
     override fun integration_testToolsWithNestedListParams(model: LLModel) {
         super.integration_testToolsWithNestedListParams(model)
+    }
+
+    @ParameterizedTest
+    @MethodSource("allModels")
+    override fun integration_testToolsWithNullParams(model: LLModel) {
+        super.integration_testToolsWithNullParams(model)
+    }
+
+    @ParameterizedTest
+    @MethodSource("allModels")
+    override fun integration_testToolsWithAnyOfParams(model: LLModel) {
+        super.integration_testToolsWithAnyOfParams(model)
     }
 
     @ParameterizedTest

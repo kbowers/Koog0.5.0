@@ -61,14 +61,12 @@ class OllamaExecutorIntegrationTest : ExecutorIntegrationTestBase() {
         val moderationModel get() = fixture.moderationModel
         val client get() = fixture.client
 
-        /*
-         * Uncomment this part and add required imports if you want to run tests against a local Ollama client.
+        /*Uncomment this part and add required imports if you want to run tests against a local Ollama client.
         val client = OllamaClient()
         val executor = SingleLLMPromptExecutor(client)
         val model = OllamaModels.Meta.LLAMA_3_2
         val visionModel = OllamaModels.Granite.GRANITE_3_2_VISION
-        val moderationModel = OllamaModels.Meta.LLAMA_GUARD_3
-         * */
+        val moderationModel = OllamaModels.Meta.LLAMA_GUARD_3*/
 
         @JvmStatic
         fun imageScenarios(): Stream<ImageTestScenario> {
@@ -88,82 +86,92 @@ class OllamaExecutorIntegrationTest : ExecutorIntegrationTestBase() {
     // Use base class methods through parameterized tests
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testExecute(model: LLModel) {
-        super.integration_testExecute(model)
+    fun ollama_testExecute(model: LLModel) {
+        integration_testExecute(model)
     }
 
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testExecuteStreaming(model: LLModel) {
-        super.integration_testExecuteStreaming(model)
+    fun ollama_testExecuteStreaming(model: LLModel) {
+        integration_testExecuteStreaming(model)
     }
 
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testToolsWithRequiredParams(model: LLModel) {
-        super.integration_testToolsWithRequiredParams(model)
+    fun ollama_testToolsWithRequiredParams(model: LLModel) {
+        integration_testToolsWithRequiredParams(model)
     }
 
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testToolsWithRequiredOptionalParams(
-        model: LLModel
-    ) {
-        super.integration_testToolsWithRequiredOptionalParams(model)
+    fun ollama_testToolsWithRequiredOptionalParams(model: LLModel) {
+        integration_testToolsWithRequiredOptionalParams(model)
     }
 
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testToolsWithOptionalParams(model: LLModel) {
-        super.integration_testToolsWithOptionalParams(model)
+    fun ollama_testToolsWithOptionalParams(model: LLModel) {
+        integration_testToolsWithOptionalParams(model)
     }
 
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testToolsWithNoParams(model: LLModel) {
-        super.integration_testToolsWithNoParams(model)
+    fun ollama_testToolsWithNoParams(model: LLModel) {
+        integration_testToolsWithNoParams(model)
     }
 
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testToolsWithListEnumParams(model: LLModel) {
-        super.integration_testToolsWithListEnumParams(model)
+    fun ollama_testToolsWithListEnumParams(model: LLModel) {
+        integration_testToolsWithListEnumParams(model)
     }
 
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testToolsWithNestedListParams(model: LLModel) {
-        super.integration_testToolsWithNestedListParams(model)
+    fun ollama_testToolsWithNestedListParams(model: LLModel) {
+        integration_testToolsWithNestedListParams(model)
     }
 
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testRawStringStreaming(model: LLModel) {
-        super.integration_testRawStringStreaming(model)
+    fun ollama_testToolsWithNullParams(model: LLModel) {
+        integration_testToolsWithNullParams(model)
     }
 
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testStructuredDataStreaming(model: LLModel) {
-        super.integration_testStructuredDataStreaming(model)
+    fun ollama_testToolsWithAnyOfParams(model: LLModel) {
+        integration_testToolsWithAnyOfParams(model)
     }
 
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testToolChoiceRequired(model: LLModel) {
-        super.integration_testToolChoiceRequired(model)
+    fun ollama_testRawStringStreaming(model: LLModel) {
+        integration_testRawStringStreaming(model)
     }
 
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testToolChoiceNone(model: LLModel) {
-        super.integration_testToolChoiceNone(model)
+    fun ollama_testStructuredDataStreaming(model: LLModel) {
+        integration_testStructuredDataStreaming(model)
     }
 
     @ParameterizedTest
     @MethodSource("modelParams")
-    override fun integration_testToolChoiceNamed(model: LLModel) {
-        super.integration_testToolChoiceNamed(model)
+    fun ollama_testToolChoiceRequired(model: LLModel) {
+        integration_testToolChoiceRequired(model)
+    }
+
+    @ParameterizedTest
+    @MethodSource("modelParams")
+    fun ollama_testToolChoiceNone(model: LLModel) {
+        integration_testToolChoiceNone(model)
+    }
+
+    @ParameterizedTest
+    @MethodSource("modelParams")
+    fun ollama_testToolChoiceNamed(model: LLModel) {
+        integration_testToolChoiceNamed(model)
     }
 
     // Ollama-specific moderation tests
